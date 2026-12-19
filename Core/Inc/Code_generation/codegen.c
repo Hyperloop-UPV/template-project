@@ -525,6 +525,7 @@ int main(int argc, char **argv)
     }
 
     Codegen_Data data = {0};
+    // pretty big arena allocated in globals to keep all strings
     data.arena = arenaTemp;
 
     if(!ParseBoardJson(&data, file, &backing)) {
@@ -548,5 +549,36 @@ int main(int argc, char **argv)
     // viclib docs:
     // https://github.com/victor-Lopez25/viclib
 
+#ifdef FREE_STUFF
     SbFree(backing);
+    DaFree(data.measurements_files);
+    DaFree(data.packets_files);
+    DaFree(data.sockets_files);
+
+    for(size_t i = 0; i < data.measurements.count; i++) {
+        Measurement *meas = data.measurements.items + i;
+        if(meas->enumValues.items) {
+            DaFree(meas->enumValues);
+        }
+    }
+    DaFree(data.measurements);
+
+    for(size_t i = 0; i < data.packets.count; i++) {
+        Packet *pack = data.packets.items + i;
+        if(pack->variables.items) {
+            DaFree(pack->variables);
+        }
+    }
+    DaFree(data.packets);
+
+    for(size_t i = 0; i < data.orders.count; i++) {
+        Packet *pack = data.orders.items + i;
+        if(pack->variables.items) {
+            DaFree(pack->variables);
+        }
+    }
+    DaFree(data.orders);
+
+    DaFree(data.sockets);
+#endif
 }
