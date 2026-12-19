@@ -580,5 +580,7 @@ int main(int argc, char **argv)
     DaFree(data.orders);
 
     DaFree(data.sockets);
+#else
+    // let it leak :)
 #endif
 }
