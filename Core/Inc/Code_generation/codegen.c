@@ -81,12 +81,32 @@ typedef struct {
 typedef struct {
     memory_arena arena;
 
+    // boards.json
     char *board_ip;
     char *board_mac;
 
     vl_file_paths measurements_files;
     vl_file_paths packets_files;
     vl_file_paths sockets_files;
+
+    // general_info.json
+    uint16_t tcp_client_port;
+    uint16_t tcp_server_port;
+    uint16_t udp_port;
+    uint16_t sntp_port;
+    uint16_t tftp_port;
+
+    struct {
+        uint16_t info;
+        uint16_t warning;
+        uint16_t fault;
+        uint16_t panic;
+
+        uint16_t state_space;
+        uint16_t remove_state_order;
+        uint16_t add_state_order;
+        uint16_t blcu_ack;
+    } message_ids;
 
     MeasurementList measurements;
     PacketList packets;
@@ -223,9 +243,209 @@ const char *MeasurementKindToString(Measurement *meas)
     }
 }
 
+bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
+{
+    if(!SbReadEntireFile(file, sb)) {
+        return false;
+    }
+
+    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb.items, .buffer_size = sb.count);
+
+    VL_ObjectBegin(&ctx);
+    view attr = {0};
+    int64_t intVal;
+
+    while(VL_AttributeNameView(&ctx, &attr)) {
+        if(ViewEq(attr, VIEW_STATIC("ports"))) {
+            VL_ObjectBegin(&ctx);
+            attr.count = 0;
+            while(VL_AttributeNameView(&ctx, &attr)) {
+                if(ViewEq(attr, VIEW_STATIC("TCP_CLIENT"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal > 0xFFFF) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->tcp_client_port = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("TCP_SERVER"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal > 0xFFFF) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->tcp_server_port = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("UDP"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal > 0xFFFF) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->udp_port = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("SNTP"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal > 0xFFFF) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->sntp_port = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("TFTP"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal > 0xFFFF) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->tftp_port = (uint16_t)intVal;
+                } else {
+                    VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                }
+
+                attr.count = 0;
+            }
+
+            VL_ObjectEnd(&ctx);
+        } else if(ViewEq(attr, VIEW_STATIC("message_ids"))) {
+            VL_ObjectBegin(&ctx);
+            attr.count = 0;
+            while(VL_AttributeNameView(&ctx, &attr)) {
+                if(ViewEq(attr, VIEW_STATIC("info"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.info = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("warning"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.warning = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("fault"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.fault = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("panic"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.panic = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("state_space"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.state_space = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("remove_state_order"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.remove_state_order = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("add_state_order"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.add_state_order = (uint16_t)intVal;
+                } else if(ViewEq(attr, VIEW_STATIC("blcu_ack"))) {
+                    if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+                    
+                    if(intVal >= 8192) {
+                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        return false;
+                    }
+
+                    data->message_ids.blcu_ack = (uint16_t)intVal;
+                } else {
+                    VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                }
+
+                attr.count = 0;
+            }
+            VL_ObjectEnd(&ctx);
+        }
+
+        attr.count = 0;
+    }
+
+    return true;
+}
+
 bool ParseBoardJson(Codegen_Data *data, char *file, string_builder *sb)
 {
-    if(!SbReadEntireFile("JSON_ADE/boards.json", sb)) {
+    if(!SbReadEntireFile(file, sb)) {
         return false;
     }
 
@@ -696,6 +916,10 @@ int main(int argc, char **argv)
     Codegen_Data data = {0};
     // pretty big arena allocated in globals to keep all strings
     data.arena = arenaTemp;
+
+    if(!ParseGeneralInfoJSON(&data, "JSON_ADE/general_info.json", &backing)) {
+        return 1;
+    }
 
     if(!ParseBoardJson(&data, file, &backing)) {
         return 1;
