@@ -1,3 +1,5 @@
+// 64 MB
+#define VICLIB_TEMP_SIZE (64*1024*1024)
 #define VICLIB_IMPLEMENTATION
 #include "viclib.h"
 #include <ctype.h>
@@ -79,9 +81,10 @@ typedef struct {
 } SocketList;
 
 typedef struct {
-    memory_arena arena;
+    memory_arena *arena;
 
     // boards.json
+    uint16_t board_id;
     char *board_ip;
     char *board_mac;
 
@@ -116,11 +119,11 @@ typedef struct {
 
 char* FindBoardJson(const char *board, string_builder *sb)
 {
-    if(!SbReadEntireFile("JSON_ADE/boards.json", sb)) {
-        return false;
+    if(!SbReadEntireFile("boards.json", sb)) {
+        return 0;
     }
 
-    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb.items, .buffer_size = sb.count);
+    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
 
     VL_ObjectBegin(&ctx);
     view attr = {0};
@@ -132,6 +135,7 @@ char* FindBoardJson(const char *board, string_builder *sb)
                 fprintf(stderr, "Missing the value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), "JSON_ADE/boards.json");
                 return 0;
             }
+            sb->count = 0;
             return file;
         } else {
             view file;
@@ -145,7 +149,7 @@ char* FindBoardJson(const char *board, string_builder *sb)
     }
 
     sb->count = 0;
-    return true;
+    return 0;
 }
 
 // checks if it's a valid C variable name
@@ -155,7 +159,7 @@ bool CheckIdentifier(char *identifier)
         (identifier[0] >= 'a' && identifier[0] <= 'z') ||
         (identifier[0] >= 'A' && identifier[0] <= 'Z');
 
-    for(identifier++; ok && identifier; identifier++) {
+    for(identifier++; ok && *identifier; identifier++) {
         ok = (identifier[0] >= '_') ||
              (identifier[0] >= 'a' && identifier[0] <= 'z') ||
              (identifier[0] >= 'A' && identifier[0] <= 'Z') ||
@@ -172,10 +176,10 @@ char *MakeAdaCase(const char *identifier)
         return 0;
     }
 
-    size_t idLen = stridLen(identifier);
+    size_t idLen = strlen(identifier);
 
     // every single character gets an '_' after + '\0'
-    char *result = temp_alloc(idLen * 2 + 1, .Alignment = 1);
+    char *result = VL_TempAlloc(idLen * 2 + 1, .Alignment = 1);
 
     size_t out = 0;
     bool atWordStart = true;
@@ -241,6 +245,7 @@ const char *MeasurementKindToString(Measurement *meas)
         case MeasurementKind_Bool: return "bool";
         case MeasurementKind_Enum: return MakeAdaCase(meas->alias);
     }
+    return "unknown_type";
 }
 
 bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
@@ -249,10 +254,11 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
         return false;
     }
 
-    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb.items, .buffer_size = sb.count);
+    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
 
     VL_ObjectBegin(&ctx);
     view attr = {0};
+    view viewVal;
     int64_t intVal;
 
     while(VL_AttributeNameView(&ctx, &attr)) {
@@ -434,12 +440,43 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
 
                 attr.count = 0;
             }
+
+            VL_ObjectEnd(&ctx);
+        } else if(ViewEq(attr, VIEW_STATIC("protectionTypes"))) {
+            // don't care but need to parse just in case it's above
+            VL_ObjectBegin(&ctx);
+            while(VL_AttributeNameView(&ctx, &attr)) {
+                // equal, range and below have 2 attributes
+                VL_ObjectBegin(&ctx);
+                while(VL_AttributeNameView(&ctx, &attr)) {
+                    if(ViewEq(attr, VIEW_STATIC("range"))) {
+                        bool b;
+                        VL_SerializeOpBool(&ctx, &b);
+                    } else {
+                        VL_SerializeOpView(&ctx, &viewVal);
+                    }
+                    attr.count = 0;
+                }
+                VL_ObjectEnd(&ctx);
+                attr.count = 0;
+            }
+            VL_ObjectEnd(&ctx);
+        } else {
+            // don't care but need to parse just in case it's above
+            // addresses is an object with backend string
+            // units are all strings
+            VL_ObjectBegin(&ctx);
+            while(VL_AttributeNameView(&ctx, &attr)) {
+                VL_SerializeOpView(&ctx, &viewVal);
+                attr.count = 0;
+            }
             VL_ObjectEnd(&ctx);
         }
 
         attr.count = 0;
     }
 
+    sb->count = 0;
     return true;
 }
 
@@ -449,45 +486,53 @@ bool ParseBoardJson(Codegen_Data *data, char *file, string_builder *sb)
         return false;
     }
 
-    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb.items, .buffer_size = sb.count);
+    vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
 
     VL_ObjectBegin(&ctx);
     view attr = {0};
     view viewVal;
+    int64_t intVal;
 
     while(VL_AttributeNameView(&ctx, &attr)) {
-        if(ViewEq(attr, VIEW_STATIC("board_ip"))) {
+        if(ViewEq(attr, VIEW_STATIC("board_id"))) {
+            if(!VL_SerializeOpInt(&ctx, &intVal)) {
+                fprintf(stderr, "Expected integer value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), file);
+                return false;
+            }
+
+            data->board_id = (uint16_t)intVal;
+        } else if(ViewEq(attr, VIEW_STATIC("board_ip"))) {
             if(!VL_SerializeOpView(&ctx, &viewVal)) {
                 fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in file %s\n", VIEW_ARG(attr), file);
                 return false;
             }
 
-            data->board_ip = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+            data->board_ip = Arena_strndup(data->arena, viewVal.items, viewVal.count);
         } else if(ViewEq(attr, VIEW_STATIC("mac"))) {
             if(!VL_SerializeOpView(&ctx, &viewVal)) {
                 fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in file %s\n", VIEW_ARG(attr), file);
                 return false;
             }
 
-            data->board_mac = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+            data->board_mac = Arena_strndup(data->arena, viewVal.items, viewVal.count);
         } else if(ViewEq(attr, VIEW_STATIC("measurements"))) {
             VL_ArrayBegin(&ctx, "measurement");
             while(VL_SerializeOpView(&ctx, &viewVal)) {
-                char *val = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                char *val = Arena_strndup(data->arena, viewVal.items, viewVal.count);
                 DaAppend(&data->measurements_files, val);
             }
             VL_ArrayEnd(&ctx);
         } else if(ViewEq(attr, VIEW_STATIC("packets"))) {
             VL_ArrayBegin(&ctx, "packet");
             while(VL_SerializeOpView(&ctx, &viewVal)) {
-                char *val = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                char *val = Arena_strndup(data->arena, viewVal.items, viewVal.count);
                 DaAppend(&data->packets_files, val);
             }
             VL_ArrayEnd(&ctx);
         } else if(ViewEq(attr, VIEW_STATIC("sockets"))) {
             VL_ArrayBegin(&ctx, "socket");
             while(VL_SerializeOpView(&ctx, &viewVal)) {
-                char *val = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                char *val = Arena_strndup(data->arena, viewVal.items, viewVal.count);
                 DaAppend(&data->sockets_files, val);
             }
             VL_ArrayEnd(&ctx);
@@ -501,12 +546,12 @@ bool ParseBoardJson(Codegen_Data *data, char *file, string_builder *sb)
     return true;
 }
 
-bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
+bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *file)
 {
     VL_ArrayBegin(ctx, "measurement");
 
     view attr = {0};
-    view viewVal
+    view viewVal;
     int64_t intVal;
 
     for(int idx = 0; VL_ObjectBegin(ctx); idx++) {
@@ -526,14 +571,14 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, char *f
                     return false;
                 }
 
-                meas.alias = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                meas.alias = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("name"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
                     fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
-                meas.name = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                meas.name = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
                     fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
@@ -565,14 +610,14 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, char *f
                 } else if(ViewEq(viewVal, VIEW_STATIC("enum"))) {
                     meas.kind = MeasurementKind_Enum;
                 } else {
-                    fprintf(stderr, "Unknown type for measurement '"VIEW_FMT"' in elem %d of array in file %s\n");
+                    fprintf(stderr, "Unknown type for measurement '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("enumValues"))) {
                 VL_ArrayBegin(ctx);
 
                 while(VL_SerializeOpView(ctx, &viewVal)) {
-                    char *val = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                    char *val = Arena_strndup(data->arena, viewVal.items, viewVal.count);
                     DaAppend(&meas.enumValues, val);
                 }
 
@@ -590,27 +635,29 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, char *f
         }
 
         if(!CheckIdentifier(meas.alias)) {
-            fprintf(stderr, "Invalid alias for measurement %d in file %s, must be an alphanumeric string starting without a number\n");
+            fprintf(stderr, "Invalid alias '%s' for measurement %d in file %s, must be an alphanumeric string starting without a number\n", meas.alias, idx, file);
             return false;
         }
 
-        if((meas.kind = MeasurementKind_Enum) && (meas.enumValues.count == 0)) {
+        if((meas.kind == MeasurementKind_Enum) && (meas.enumValues.count == 0)) {
             fprintf(stderr, "Expected enumValues to have at least one enum value when type is \"enum\" for measurement %d in file %s\n", idx, file);
             return false;
         }
 
         DaAppend(&data->measurements, meas);
+        VL_ObjectEnd(ctx);
+        attr.count = 0;
     }
 
     return true;
 }
 
-bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
+bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *file)
 {
     VL_ArrayBegin(ctx, "packet");
 
     view attr = {0};
-    view viewVal
+    view viewVal;
     int64_t intVal;
 
     for(int idx = 0; VL_ObjectBegin(ctx); idx++) {
@@ -634,7 +681,7 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
                     return false;
                 }
 
-                pack.name = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                pack.name = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
                     fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
@@ -646,15 +693,15 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
                 } else if(ViewEq(viewVal, VIEW_STATIC("order"))) {
                     kind = 2;
                 } else {
-                    fprintf(stderr, "Unknown type for packet '"VIEW_FMT"' in elem %d of array in file %s\n");
+                    fprintf(stderr, "Unknown type for packet '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("variables"))) {
                 VL_ArrayBegin(ctx);
 
                 while(VL_SerializeOpView(ctx, &viewVal)) {
-                    char *val = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
-                    DaAppend(&meas.variables, val);
+                    char *val = Arena_strndup(data->arena, viewVal.items, viewVal.count);
+                    DaAppend(&pack.variables, val);
                 }
 
                 VL_ArrayEnd(ctx);
@@ -669,7 +716,7 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
                 } else if(ViewEq(viewVal, VIEW_STATIC("ms"))) {
                     multiplier = 1000.0;
                 } else {
-                    fprintf(stderr, "Unknown period_type for packet '"VIEW_FMT"' in elem %d of array in file %s\n");
+                    fprintf(stderr, "Unknown period_type for packet '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("period"))) {
@@ -707,17 +754,20 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
             fprintf(stderr, "Expected type for packet %d in file %s, must be \"data\" or \"order\"\n", idx, file);
             return false;
         }
+        
+        VL_ObjectEnd(ctx);
+        attr.count = 0;
     }
 
     return true;
 }
 
-bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
+bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *file)
 {
     VL_ArrayBegin(ctx, "socket");
 
     view attr = {0};
-    view viewVal
+    view viewVal;
     int64_t intVal;
 
     for(int idx = 0; VL_ObjectBegin(ctx); idx++) {
@@ -730,17 +780,19 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
                     return false;
                 }
 
-                sock.name = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                sock.name = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
                     fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
+                sock.type = Arena_strndup(data->arena, viewVal.items, viewVal.count);
+
                 if(ViewEq(viewVal, VIEW_STATIC("DatagramSocket"))) {}
                 else if(ViewEq(viewVal, VIEW_STATIC("ServerSocket"))) {}
                 else {
-                    fprintf(stderr, "Unknown type for socket '"VIEW_FMT"' in elem %d of array in file %s\n");
+                    fprintf(stderr, "Unknown type for socket '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("port"))) {
@@ -756,7 +808,7 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
                     return false;
                 }
 
-                sock.remote_ip = Arena_strndup(&data->arena, viewVal.items, viewVal.count);
+                sock.remote_ip = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else {
                 VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
             }
@@ -770,6 +822,8 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
         }
 
         DaAppend(&data->sockets, sock);
+        VL_ObjectEnd(ctx);
+        attr.count = 0;
     }
 
     return true;
@@ -778,37 +832,58 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, char *file)
 bool ParseMeasurements(Codegen_Data *data, string_builder *sb)
 {
     for(size_t i = 0; i < data->measurements_files.count; i++) {
-        char *file = data->measurements_files.items[i];
+        const char *file = data->measurements_files.items[i];
         if(!SbReadEntireFile(file, sb)) {
             return false;
         }
 
-        vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb.items, .buffer_size = sb.count);
+        vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
 
         if(!ParseMeasurementJSON(data, &ctx, file)) {
             return false;
         }
 
-        sb.count = 0;
+        sb->count = 0;
     }
+    return true;
 }
 
 bool ParsePackets(Codegen_Data *data, string_builder *sb)
 {
     for(size_t i = 0; i < data->packets_files.count; i++) {
-        char *file = data->packets_files.items[i];
+        const char *file = data->packets_files.items[i];
         if(!SbReadEntireFile(file, sb)) {
             return false;
         }
 
-        vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb.items, .buffer_size = sb.count);
+        vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
 
         if(!ParsePacketJSON(data, &ctx, file)) {
             return false;
         }
 
-        sb.count = 0;
+        sb->count = 0;
     }
+    return true;
+}
+
+bool ParseSockets(Codegen_Data *data, string_builder *sb)
+{
+    for(size_t i = 0; i < data->sockets_files.count; i++) {
+        const char *file = data->sockets_files.items[i];
+        if(!SbReadEntireFile(file, sb)) {
+            return false;
+        }
+
+        vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
+
+        if(!ParseSocketJSON(data, &ctx, file)) {
+            return false;
+        }
+
+        sb->count = 0;
+    }
+    return true;
 }
 
 bool GenerateCode(Codegen_Data *data, string_builder *sb)
@@ -838,6 +913,25 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         "struct Comms {\n"
     );
 
+    /////////////////////////////
+    // Data structures
+    /////////////////////////////
+
+    // enums
+    for(size_t i = 0; i < data->measurements.count; i++) {
+        Measurement *meas = data->measurements.items + i;
+        if(meas->kind == MeasurementKind_Enum) {
+            SbAppendf(sb, "  enum class %s: uint8_t {\n", MakeAdaCase(meas->alias));
+            for(size_t enumIdx = 0; enumIdx < meas->enumValues.count; enumIdx++) {
+                // TODO: enumValues items should be checked in case they are not valid identifiers
+                //       (when parsing)
+                SbAppendf(sb, "    %s,\n", meas->enumValues.items[enumIdx]);
+            }
+            SbAppendCstr(sb, "  };\n\n");
+        }
+    }
+
+    // packets
     MeasurementList packMeas = {0};
     for(size_t packIdx = 0; packIdx < data->packets.count; packIdx++) {
         packMeas.count = 0;
@@ -849,7 +943,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             for(size_t searchIdx = 0; searchIdx < data->measurements.count; searchIdx++) {
                 // search value
                 Measurement *sv = data->measurements.items + searchIdx;
-                if(!strcmp(name, sv->name)) {
+                if(!strcmp(name, sv->alias)) {
                     meas = sv;
                     break;
                 }
@@ -861,21 +955,12 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             }
 
             DaAppend(&packMeas, *meas);
-            if(meas->kind == MeasurementKind_Enum) {
-                SbAppendf(sb, "  enum class %s: uint8_t {\n", MakeAdaCase(meas->alias));
-                for(size_t enumIdx = 0; enumIdx < meas->enumValues.count; enumIdx++) {
-                    // TODO: enumValues items should be checked in case they are not valid identifiers
-                    //       (when parsing)
-                    SbAppendf(sb, "    %s,\n", meas->enumValues.items[enumIdx]);
-                }
-                SbAppendCstr(sb, "  };\n\n");
-            }
         }
 
         if(packMeas.count > 0) {
             // TODO: packet name should be checked in case it's not a valid identifier
             //       (when parsing)
-            SbAppendf(sb, "  struct __attribute__((packed)) %s {\n", pack->name);
+            SbAppendf(sb, "  struct __attribute__((packed)) %s {\n", MakeAdaCase(pack->name));
             for(size_t measIdx = 0; measIdx < packMeas.count; measIdx++) {
                 Measurement *meas = packMeas.items + measIdx;
                 SbAppendf(sb, "    %s %s;\n", MeasurementKindToString(meas), meas->alias);
@@ -884,18 +969,220 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         }
     }
 
-    // TODO: Some of the rest comes after some changes to Alexandr's pr
-    // see my requested changes: https://github.com/Hyperloop-UPV/ST-LIB/pull/697
+    /////////////////////////////
+    // Attributes/variables
+    /////////////////////////////
+
+    // packets
+    SbAppendCstr(sb, "\n");
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        SbAppendf(sb, "  inline static %s packet_%s_data{};\n", MakeAdaCase(pack->name), pack->name);
+    }
+    SbAppendCstr(sb, "\n");
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        SbAppendf(sb, "  inline static Packet packet_%s{};\n", pack->name);
+    }
+
+    // orders
+    SbAppendCstr(sb, "\n");
+    for(size_t i = 0; i < data->orders.count; i++) {
+        Packet *order = data->orders.items + i;
+        if(order->variables.count > 0) {
+            SbAppendf(sb, "  inline static %s order_%s_data{};\n", MakeAdaCase(order->name), order->name);
+        }
+    }
+    SbAppendCstr(sb, "\n");
+    for(size_t i = 0; i < data->orders.count; i++) {
+        Packet *order = data->orders.items + i;
+        SbAppendf(sb, "  inline static Order order_%s{};\n", order->name);
+    }
+
+    // sockets
+    SbAppendCstr(sb, "\n");
+    for(size_t i = 0; i < data->sockets.count; i++) {
+        Socket *sock = data->sockets.items + i;
+        SbAppendf(sb, "  inline static %s *%s{};\n", sock->type, sock->name);
+    }
+    SbAppendCstr(sb, "\n");
+
+    struct {
+        // period + count
+        int (*items)[2];
+        size_t count;
+        size_t capacity;
+    } period_count = {0};
+
+    // periods for round robin
+
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        
+        bool found = false;
+        for(size_t j = 0; j < period_count.count; j++) {
+            int *n = period_count.items[j];
+            if(pack->period == n[0]) {
+                period_count.items[j][1]++;
+                found = true;
+                break;
+            }
+        }
+
+        if(!found) {
+            //DaAppend(&period_count, {pack->period, 1});
+            if(period_count.count == period_count.capacity) {
+                period_count.capacity = period_count.capacity ? period_count.capacity * 2 : VL_DA_INIT_CAP;
+                period_count.items = realloc(period_count.items, period_count.capacity * sizeof(*period_count.items));
+            }
+            period_count.items[period_count.count][0] = pack->period;
+            period_count.items[period_count.count][1] = 1;
+            period_count.count++;
+        }
+    }
+
+    // round robin packets
+
+    bool did_anything = false;
+    for(size_t i = 0; i < period_count.count; i++) {
+        if((period_count.items[i][0] > 0) && (period_count.items[i][1] > 1)) {
+            did_anything = true;
+            SbAppendf(sb, "  inline static rr_packets_%d_idx = 0;\n", i);
+        }
+    }
+    if(did_anything) {
+        SbAppendCstr(sb, "\n");
+    }
+    for(size_t i = 0; i < period_count.count; i++) {
+        if((period_count.items[i][0] > 0) && (period_count.items[i][1] > 1)) {
+            SbAppendf(sb, "  inline static Packet *rr_packets_%d[%d] = {\n", i, period_count.items[i][1]);
+
+            for(size_t j = 0; j < data->packets.count; j++) {
+                Packet *pack = data->packets.items + j;
+                if(period_count.items[i][0] == pack->period) {
+                    SbAppendf(sb, "    &packet_%s,\n", pack->name);
+                }
+            }
+
+            SbAppendCstr(sb, "};\n");
+        }
+    }
+
+    /////////////////////////////
+    // functions/methods
+    /////////////////////////////
+
+    SbAppendCstr(sb,
+        "  static bool init(void)\n"
+        "  {\n"
+    );
+
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        SbAppendf(sb,
+            "    packet_%s.init(%u, &packet_%s_data, sizeof(packet_%s_data));\n",
+            pack->name,
+            pack->id,
+            pack->name,
+            pack->name
+        );
+    }
+
+    SbAppendCstr(sb, "\n");
+
+    for(size_t i = 0; i < data->orders.count; i++) {
+        Packet *order = data->orders.items + i;
+        if(order->variables.count > 0) {
+            SbAppendf(sb,
+                "    order_%s.init(%u, &order_%s_data, sizeof(order_%s_data));\n",
+                order->name,
+                order->id,
+                order->name,
+                order->name
+            );
+        } else {
+            SbAppendf(sb,
+                "    order_%s.init(%u);\n",
+                order->name,
+                order->id
+            );
+        }
+    }
+
+    SbAppendCstr(sb, "  }\n");
+
+    SbAppendCstr(sb, "\n"
+        "  static void start(void)\n"
+        "  {\n"
+    );
+
+    char *datagramsocket = "";
+    for(size_t i = 0; i < data->sockets.count; i++) {
+        Socket *sock = data->sockets.items + i;
+        if(!strcmp(sock->type, "DatagramSocket")) {
+            datagramsocket = sock->name;
+
+            SbAppendf(sb,
+                "    %s = new %s(\"%s\", %d, \"%s\", %d);\n",
+                sock->name, sock->type,
+                data->board_ip, sock->port, sock->remote_ip, sock->port
+            );
+        } else {
+            SbAppendf(sb,
+                "    %s = new %s(\"%s\", %d, \"%s\", %d);\n",
+                sock->name, sock->type,
+                data->board_ip, sock->port
+            );
+        }
+    }
+
+    // Scheduler tasks
+
+    for(size_t i = 0; i < period_count.count; i++) {
+        if(period_count.items[i][0] == 0) {
+            continue;
+        }
+
+        if(period_count.items[i][1] > 1) {
+            int period = period_count.items[i][0];
+            int count = period_count.items[i][1];
+
+            SbAppendf(sb,
+                "    Scheduler::register_task(%d, []{\n"
+                "      %s->send_packet(*rr_packets_%d[rr_packets_%d_idx]);\n"
+                "      rr_packets_%d_idx = (rr_packets_%d_idx + 1) %% %d;\n"
+                "    });\n",
+                period / count,
+                datagramsocket, i, i,
+                i, i, count
+            );
+        } else {
+            for(size_t j = 0; j < data->packets.count; j++) {
+                Packet *pack = data->packets.items + j;
+                if(period_count.items[i][0] == pack->period) {
+                    SbAppendf(sb,
+                        "    Scheduler::register_task(%d, []{\n"
+                        "      %s->send_packet(%s);\n"
+                        "    });\n",
+                        pack->period,
+                        datagramsocket, pack->name
+                    );
+                }
+            }
+        }
+    }
+
+    SbAppendCstr(sb, "  }\n");
 
     SbAppendCstr(sb, "};\n");
 
-    vl_platform_error err = WriteEntireFile("Communications.hpp", sb.items, sb.count);
+    vl_platform_error err = WriteEntireFile("Communications.hpp", sb->items, sb->count);
     if(err != VL_ERROR_NO_ERROR) {
         fprintf(stderr, "Could not write file 'Communications.hpp': %d\n", err);
         return false;
     }
 
-    SbFree(sb);
+    SbFree(packMeas);
     return true;
 }
 
@@ -908,6 +1195,15 @@ int main(int argc, char **argv)
 
     string_builder backing;
 
+    // TODO: Recieve the path to JSON_ADE too?
+
+    const char *starting_dir = VL_temp_GetCurrentDir();
+
+    if(!VL_SetCurrentDir("JSON_ADE")) {
+        fprintf(stderr, "Could not change directory to JSON_ADE\n");
+        return 1;
+    }
+
     char *file = FindBoardJson(argv[1], &backing);
     if(!file) {
         return 1;
@@ -915,15 +1211,22 @@ int main(int argc, char **argv)
 
     Codegen_Data data = {0};
     // pretty big arena allocated in globals to keep all strings
-    data.arena = arenaTemp;
+    data.arena = &arenaTemp;
 
-    if(!ParseGeneralInfoJSON(&data, "JSON_ADE/general_info.json", &backing)) {
+    if(!ParseGeneralInfoJSON(&data, "general_info.json", &backing)) {
         return 1;
     }
 
     if(!ParseBoardJson(&data, file, &backing)) {
         return 1;
     }
+
+    char *dir = VL_temp_DirName(file);
+    if(!VL_SetCurrentDir(dir)) {
+        fprintf(stderr, "Could not change directory to %s\n", dir);
+        return 1;
+    }
+
     free(file);
 
     if(!ParseMeasurements(&data, &backing)) {
@@ -934,8 +1237,14 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    if(!ParseSockets(&data, &backing)) {
+        return 1;
+    }
+
     // done parsing
     // now code generation...
+    VL_SetCurrentDir(starting_dir);
+
     if(!GenerateCode(&data, &backing)) {
         return 1;
     }
