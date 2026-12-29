@@ -1615,4 +1615,5 @@ int main(int argc, char **argv)
 #else
     // let it leak :)
 #endif
+    return 0;
 }
