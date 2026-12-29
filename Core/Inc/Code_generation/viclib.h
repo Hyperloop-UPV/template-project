@@ -5919,7 +5919,7 @@ VLIBPROC bool VL_FileRead(vl_fd fd, void *bytes, uint32_t bytesSize, uint32_t *b
     size_t toRead = VL_min((size_t)bytesSize, LINUX_MAX_FILE_READ_WRITE);
     ssize_t bytes_ssize = read(fd, bytes, toRead);
     *bytesRead = (uint32_t)bytes_ssize;
-    return bytes > 0;
+    return bytes_ssize > 0;
 }
 
 #include <string.h> /* strstr */
@@ -6011,7 +6011,7 @@ vl_platform_error ReadFileChunk(vl_file_chunk *chunk, const char *file, uint32_t
         return VL_ERROR_FILE_EOF;
     }
 
-    size_t OutSize = min(chunk->RemainingFileSize, (size_t)chunk->BufferSize);
+    size_t OutSize = VL_min(chunk->RemainingFileSize, (size_t)chunk->BufferSize);
 
     if(OutSize == (size_t)read(chunk->fd, chunk->Buffer, OutSize)) {
         *chunkSize = (uint32_t)OutSize;
