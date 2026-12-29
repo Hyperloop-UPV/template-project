@@ -1134,8 +1134,12 @@ licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 #include <io.h>
 #else
 
-#include <sys/types.h>
+#include <time.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <sys/types.h>
 #endif
 
 #ifndef VL_realloc
@@ -2276,7 +2280,7 @@ VIEWPROC view ViewTrim(view v)
 VIEWPROC int ViewCompare(view a, view b)
 {
     char res = 0;
-    for(size_t i = 0; i < min(a.count, b.count); i++)
+    for(size_t i = 0; i < VL_min(a.count, b.count); i++)
     {
         res = a.items[i] - b.items[i];
         if(res != 0) return res;
@@ -2873,7 +2877,7 @@ VLIBPROC bool VL_CopyFile(const char *src, const char *dst)
     int src_fd = -1;
     int dst_fd = -1;
     size_t bufSize = 32*1024;
-    size_t tempMark = temp_save();
+    size_t tempMark = VL_TempSave();
     char *buf = (char*)VL_TempAlloc(bufSize, .Alignment = 1);
 
     VL_Assert(buf != NULL && "Buy more RAM lol!!");
@@ -3776,7 +3780,7 @@ VLIBPROC char *VL_temp_RunningExecutablePath(void)
 {
 #if defined(__linux__)
     char buf[4096];
-    int length = readlink("/proc/self/exe", buf, ArrayLen(buf));
+    int length = readlink("/proc/self/exe", buf, VL_ArrayLen(buf));
     if(length < 0) return VL_Temp_strndup("", 0);
     return VL_Temp_strndup(buf, length);
 #elif defined(_WIN32)
@@ -3785,7 +3789,7 @@ VLIBPROC char *VL_temp_RunningExecutablePath(void)
     return VL_Temp_strndup(buf, length);
 #elif defined(__APPLE__)
     char buf[4096];
-    uint32_t size = ArrayLen(buf);
+    uint32_t size = VL_ArrayLen(buf);
     if(_NSGetExecutablePath(buf, &size) != 0) return VL_Temp_strndup("", 0);
     int length = strlen(buf);
     return VL_Temp_strndup(buf, length);
@@ -5979,10 +5983,10 @@ VLIBPROC u64 VL_GetNanos(void)
 
 vl_platform_error ReadFileChunk(vl_file_chunk *chunk, const char *file, uint32_t *chunkSize)
 {
-    if(!Chunk->didFirstIteration) {
-        Chunk->didFirstIteration = true;
-        Chunk->fd = open(File, O_RDONLY);
-        if(Chunk->fd == -1) {
+    if(!chunk->didFirstIteration) {
+        chunk->didFirstIteration = true;
+        chunk->fd = open(file, O_RDONLY);
+        if(chunk->fd == -1) {
             if(errno == EACCES || errno == EPERM) return VL_ERROR_FILE_ACCESS_DENIED;
             if(errno == ENOMEM) return VL_ERROR_NO_MEM;
             if(errno == EOVERFLOW) return VL_ERROR_FILE_TOO_BIG;
@@ -5991,35 +5995,35 @@ vl_platform_error ReadFileChunk(vl_file_chunk *chunk, const char *file, uint32_t
         }
 
         struct stat stat;
-        if(fstat(Chunk->fd, &stat) == -1) {
-            close(Chunk->fd);
+        if(fstat(chunk->fd, &stat) == -1) {
+            close(chunk->fd);
             return VL_ERROR_FILE_UNKNOWN;
         }
 
-        Chunk->RemainingFileSize = stat.st_size;
-    } else if(Chunk->RemainingFileSize == 0) {
-        if(Chunk->fd > 2) close(Chunk->fd); // I don't think I should try to close stdin, stdout, stderr?
-        Chunk->didFirstIteration = false;
-        Chunk->fd = 0;
+        chunk->RemainingFileSize = stat.st_size;
+    } else if(chunk->RemainingFileSize == 0) {
+        if(chunk->fd > 2) close(chunk->fd); // I don't think I should try to close stdin, stdout, stderr?
+        chunk->didFirstIteration = false;
+        chunk->fd = 0;
         return VL_ERROR_FILE_EOF;
     }
 
-    size_t OutSize = min(Chunk->RemainingFileSize, (size_t)Chunk->BufferSize);
+    size_t OutSize = min(chunk->RemainingFileSize, (size_t)chunk->BufferSize);
 
-    if(OutSize == (size_t)read(Chunk->fd, Chunk->Buffer, OutSize)) {
-        *ChunkSize = (uint32_t)OutSize;
+    if(OutSize == (size_t)read(chunk->fd, chunk->Buffer, OutSize)) {
+        *chunkSize = (uint32_t)OutSize;
     } else {
         return VL_ERROR_FILE_UNKNOWN;
     }
 
-    Chunk->RemainingFileSize -= (uint32_t)OutSize;
+    chunk->RemainingFileSize -= (uint32_t)OutSize;
     return VL_ERROR_NO_ERROR;
 }
 
 VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file, char **result, size_t *resultSize)
 {
     Assert(arena && file && result && resultSize);
-    int fd = open(File, O_RDONLY);
+    int fd = open(file, O_RDONLY);
     if(fd == -1) {
         if(errno == EACCES || errno == EPERM) return VL_ERROR_FILE_ACCESS_DENIED;
         if(errno == ENOMEM) return VL_ERROR_NO_MEM;
@@ -6041,8 +6045,8 @@ VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file,
     // for binary files
     getrem_opt.Alignment = 1;
 
-    *resultSize = fileSize.QuadPart;
-    if(ArenaGetRemaining_Opt(getrem_opt) < (size_t)fileSize.QuadPart) {
+    *resultSize = stat.st_size;
+    if(ArenaGetRemaining_Opt(getrem_opt) < (size_t)stat.st_size) {
         return VL_ERROR_NO_MEM;
     }
 
@@ -6050,15 +6054,15 @@ VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file,
 
     ArenaPushSize_opts pushsize_opt;
     pushsize_opt.Arena = arena;
-    pushsize_opt.RequestSize = fileSize.QuadPart;
+    pushsize_opt.RequestSize = stat.st_size;
     pushsize_opt.Alignment = 1;
     *result = (char*)ArenaPushSize_Opt(pushsize_opt);
 
     ssize_t bytesRead = read(fd, result, stat.st_size);
     if(bytesRead != stat.st_size) {
         close(fd);
-        mem_zero(Arena->base + arenaMark, Arena->used - arenaMark);
-        Arena->used = arenaMark;
+        mem_zero(arena->base + arenaMark, arena->used - arenaMark);
+        arena->used = arenaMark;
         return VL_ERROR_FILE_UNKNOWN;
     }
 
@@ -6067,7 +6071,7 @@ VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file,
 
 VLIBPROC vl_platform_error WriteEntireFile(const char *file, const void *data, size_t size)
 {
-    int fd = open(File, O_CREAT | O_WRONLY | O_TRUNC);
+    int fd = open(file, O_CREAT | O_WRONLY | O_TRUNC);
     if(fd == -1) {
         if(errno == EACCES || errno == EPERM) return VL_ERROR_FILE_ACCESS_DENIED;
         if(errno == ENOMEM) return VL_ERROR_NO_MEM;
@@ -6076,8 +6080,8 @@ VLIBPROC vl_platform_error WriteEntireFile(const char *file, const void *data, s
         return VL_ERROR_FILE_UNKNOWN;
     }
 
-    uint8_t *fData = (uint8_t*)Data;
-    ssize_t bytesToWriteTotal = (ssize_t)Size;
+    uint8_t *fData = (uint8_t*)data;
+    ssize_t bytesToWriteTotal = (ssize_t)size;
     ssize_t bytesWrittenTotal = 0;
     while(bytesToWriteTotal > bytesWrittenTotal) {
         ssize_t bytesWritten = write(fd, fData, bytesToWriteTotal - bytesWrittenTotal);
