@@ -13,7 +13,15 @@ void Usage(const char *program)
            "board_name being a board to search for in JSON_ADE", program);
 }
 
+typedef struct {
+    char **items;
+    size_t count;
+    size_t capacity;
+} StringList;
+
 typedef enum {
+    // default to none when didn't parse anything, so error
+    MeasurementKind_None = 0,
     MeasurementKind_Uint8,
     MeasurementKind_Uint16,
     MeasurementKind_Uint32,
@@ -28,11 +36,23 @@ typedef enum {
     MeasurementKind_Enum,
 } MeasurementKind;
 
+typedef enum {
+    // default to none when didn't parse anything, so error
+    ProtectionKind_None = 0,
+    ProtectionKind_Equal,
+    ProtectionKind_NotEqual,
+    ProtectionKind_Range,
+    ProtectionKind_Below,
+    ProtectionKind_Above,
+} ProtectionKind;
+
 typedef struct {
-    char **items;
-    size_t count;
-    size_t capacity;
-} StringList;
+    ProtectionKind kind;
+    double value[2];
+    // time in us
+    int64_t time;
+    bool shouldFault;
+} Protection;
 
 typedef struct {
     uint16_t id;
@@ -40,6 +60,10 @@ typedef struct {
     char *name;
     MeasurementKind kind;
     StringList enumValues;
+    struct {
+        Protection items[8];
+        size_t count;
+    } protections;
 } Measurement;
 
 typedef struct {
@@ -132,7 +156,7 @@ char* FindBoardJson(const char *board, string_builder *sb)
         if(ViewEq(attr, boardView)) {
             char *file;
             if(!VL_SerializeOpString(&ctx, &file)) {
-                fprintf(stderr, "Missing the value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), "boards.json");
+                fprintf(stderr, "[ERROR] Missing the value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), "boards.json");
                 return 0;
             }
             sb->count = 0;
@@ -140,7 +164,7 @@ char* FindBoardJson(const char *board, string_builder *sb)
         } else {
             view file;
             if(!VL_SerializeOpView(&ctx, &file)) {
-                fprintf(stderr, "Missing the value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), "boards.json");
+                fprintf(stderr, "[ERROR] Missing the value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), "boards.json");
                 return 0;
             }
         }
@@ -244,6 +268,20 @@ const char *MeasurementKindToString(Measurement *meas)
         case MeasurementKind_Float64: return "double";
         case MeasurementKind_Bool: return "bool";
         case MeasurementKind_Enum: return MakeAdaCase(meas->alias);
+        case MeasurementKind_None: return "unknown_type";
+    }
+    return "unknown_type";
+}
+
+const char *ProtectionKindToString(ProtectionKind kind)
+{
+    switch(kind) {
+        case ProtectionKind_Equal: return "Equal";
+        case ProtectionKind_NotEqual: return "NotEqual";
+        case ProtectionKind_Range: return "Range";
+        case ProtectionKind_Below: return "Below";
+        case ProtectionKind_Above: return "Above";
+        case ProtectionKind_None: return "unknown_type";
     }
     return "unknown_type";
 }
@@ -268,60 +306,60 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
             while(VL_AttributeNameView(&ctx, &attr)) {
                 if(ViewEq(attr, VIEW_STATIC("TCP_CLIENT"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal > 0xFFFF) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->tcp_client_port = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("TCP_SERVER"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal > 0xFFFF) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->tcp_server_port = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("UDP"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal > 0xFFFF) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->udp_port = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("SNTP"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal > 0xFFFF) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->sntp_port = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("TFTP"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal > 0xFFFF) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
@@ -340,96 +378,96 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
             while(VL_AttributeNameView(&ctx, &attr)) {
                 if(ViewEq(attr, VIEW_STATIC("info"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 65535] for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.info = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("warning"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.warning = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("fault"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.fault = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("panic"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.panic = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("state_space"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.state_space = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("remove_state_order"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.remove_state_order = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("add_state_order"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
                     data->message_ids.add_state_order = (uint16_t)intVal;
                 } else if(ViewEq(attr, VIEW_STATIC("blcu_ack"))) {
                     if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
                     
                     if(intVal >= 8192) {
-                        fprintf(stderr, "Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
+                        fprintf(stderr, "[ERROR] Expected integer value in range [0, 8192) for key \""VIEW_FMT"\" in ports in file %s\n", VIEW_ARG(attr), file);
                         return false;
                     }
 
@@ -496,21 +534,21 @@ bool ParseBoardJson(Codegen_Data *data, char *file, string_builder *sb)
     while(VL_AttributeNameView(&ctx, &attr)) {
         if(ViewEq(attr, VIEW_STATIC("board_id"))) {
             if(!VL_SerializeOpInt(&ctx, &intVal)) {
-                fprintf(stderr, "Expected integer value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), file);
+                fprintf(stderr, "[ERROR] Expected integer value for key \""VIEW_FMT"\" in file %s\n", VIEW_ARG(attr), file);
                 return false;
             }
 
             data->board_id = (uint16_t)intVal;
         } else if(ViewEq(attr, VIEW_STATIC("board_ip"))) {
             if(!VL_SerializeOpView(&ctx, &viewVal)) {
-                fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in file %s\n", VIEW_ARG(attr), file);
+                fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in file %s\n", VIEW_ARG(attr), file);
                 return false;
             }
 
             data->board_ip = Arena_strndup(data->arena, viewVal.items, viewVal.count);
         } else if(ViewEq(attr, VIEW_STATIC("mac"))) {
             if(!VL_SerializeOpView(&ctx, &viewVal)) {
-                fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in file %s\n", VIEW_ARG(attr), file);
+                fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in file %s\n", VIEW_ARG(attr), file);
                 return false;
             }
 
@@ -546,6 +584,141 @@ bool ParseBoardJson(Codegen_Data *data, char *file, string_builder *sb)
     return true;
 }
 
+bool ParseProtectionsForMeasurement(Measurement *meas, vl_serialize_context *ctx, int measIdx, const char *file)
+{
+    view attr = {0};
+    view viewVal = {0};
+
+    if(!VL_ArrayBegin(ctx)) {
+        fprintf(stderr, "[ERROR] Expected \"protections\" in elem %d of array in file %s to be an array\n", measIdx, file);
+        return false;
+    }
+
+    for(int protIdx = 0; VL_ObjectBegin(ctx); protIdx++) {
+        if(protIdx >= (int)VL_ArrayLen(meas->protections.items)) {
+            fprintf(stderr, "[ERROR] Too many protections in elem %d of array in file %s. Maximum is %d\n",
+                measIdx, file, (int)VL_ArrayLen(meas->protections.items)
+            );
+            return false;
+        }
+
+        Protection *prot = meas->protections.items + protIdx;
+        bool foundFirstValue = false;
+        bool foundSecondValue = false;
+
+        while(VL_AttributeNameView(ctx, &attr)) {
+            if(ViewEq(attr, VIEW_STATIC("type"))) {
+                if(!VL_SerializeOpView(ctx, &viewVal)) {
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of protections array in measurement %d in file %s\n", VIEW_ARG(attr), protIdx, measIdx, file);
+                    return false;
+                }
+
+                if(ViewEq(viewVal, VIEW_STATIC("Equal"))) {
+                    prot->kind = ProtectionKind_Equal;
+                } else if(ViewEq(viewVal, VIEW_STATIC("NotEqual"))) {
+                    prot->kind = ProtectionKind_NotEqual;
+                }else if(ViewEq(viewVal, VIEW_STATIC("Range"))) {
+                    prot->kind = ProtectionKind_Range;
+                } else if(ViewEq(viewVal, VIEW_STATIC("Below"))) {
+                    prot->kind = ProtectionKind_Below;
+                } else if(ViewEq(viewVal, VIEW_STATIC("Above"))) {
+                    prot->kind = ProtectionKind_Above;
+                } else {
+                    fprintf(stderr, "[ERROR] Unknown protection type '" VIEW_FMT "' in protection %d of measurement %d in file %s\n", VIEW_ARG(viewVal), protIdx, measIdx, file);
+                    return false;
+                }
+            } else if(ViewEq(attr, VIEW_STATIC("value"))) {
+                if(!VL_ArrayBegin(ctx)) {
+                    fprintf(stderr, "[ERROR] Expected array of numeric values for key 'value' in elem %d of protections array in measurement %d in file %s\n", protIdx, measIdx, file);
+                    return false;
+                }
+
+                if(!VL_SerializeOpFloat(ctx, &prot->value[0])) {
+                    fprintf(stderr, "[ERROR] Expected a numeric value in array for key 'value' in elem %d of protections array in measurement %d in file %s\n", protIdx, measIdx, file);
+                    return false;
+                }
+                foundFirstValue = true;
+
+                // second value is optional, depending on type (not optional with range)
+                foundSecondValue = VL_SerializeOpFloat(ctx, &prot->value[1]);
+
+                VL_ArrayEnd(ctx);
+            } else if(ViewEq(attr, VIEW_STATIC("fault"))) {
+                if(!VL_SerializeOpBool(ctx, &prot->shouldFault)) {
+                    fprintf(stderr, "[ERROR] Expected a boolean value for 'fault' in protection %d in elem %d of array in file %s\n",
+                        protIdx, measIdx, file
+                    );
+                    return false;
+                }
+            } else if(ViewEq(attr, VIEW_STATIC("time"))) {
+                if(!VL_SerializeOpView(ctx, &viewVal)) {
+                    fprintf(stderr, "[ERROR] Expected a string value for 'time' of format '<num><unit>', unit being 'us', 'ms' or 's' in protection %d in elem %d of array in file %s\n",
+                        protIdx, measIdx, file
+                    );
+                    return false;
+                }
+
+                double timeNoUnits;
+                if(ViewParseF64(viewVal, &timeNoUnits, &viewVal) != PARSE_FAIL) {
+                    fprintf(stderr, "[ERROR] Expected a string value for 'time' of format '<num><unit>', unit being 'us', 'ms' or 's' in protection %d in elem %d of array in file %s\n",
+                        protIdx, measIdx, file
+                    );
+                    return false;
+                }
+
+                if(ViewEq(viewVal, VIEW_STATIC("us"))) {
+                    prot->time = (int64_t)timeNoUnits;
+                } else if(ViewEq(viewVal, VIEW_STATIC("ms"))) {
+                    prot->time = (int64_t)(timeNoUnits * 1000.0);
+                } else if(ViewEq(viewVal, VIEW_STATIC("s"))) {
+                    prot->time = (int64_t)(timeNoUnits * 1000000.0);
+                } else {
+                    fprintf(stderr, "[ERROR] Unknown time unit '" VIEW_FMT "' for 'time' attribute in protection %d in elem %d of array in file %s\n",
+                        VIEW_ARG(viewVal), protIdx, measIdx, file
+                    );
+                    return false;
+                }
+            } else {
+                VL_Log(VL_INFO, "Ignoring unknown attribute '"VIEW_FMT"'", VIEW_ARG(attr));
+            }
+
+            bool fail = false;
+
+            if(prot->kind == ProtectionKind_None) {
+                fprintf(stderr, "[ERROR] expected a 'type' field for elem %d of protections array in measurement %d in file %s",
+                    protIdx, measIdx, file
+                );
+                fail = true;
+            }
+
+            if(!foundFirstValue) {
+                fprintf(stderr, "[ERROR] Expected a 'value' field for elem %d of protections array in measurement %d in file %s\n",
+                    protIdx, measIdx, file
+                );
+                fail = true;
+            }
+
+            if((prot->kind == ProtectionKind_Range) && !foundSecondValue) {
+                fprintf(stderr, "[ERROR] Expected 2 values in 'value' array for elem %d of protections array in measurement %d in file %s\n",
+                    protIdx, measIdx, file
+                );
+                fail = true;
+            }
+
+            if(fail) {
+                return false;
+            }
+
+            attr.count = 0;
+        }
+        VL_ObjectEnd(ctx);
+    }
+
+    VL_ArrayEnd(ctx);
+
+    return true;
+}
+
 bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *file)
 {
     VL_ArrayBegin(ctx, "measurement");
@@ -560,28 +733,28 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
         while(VL_AttributeNameView(ctx, &attr)) {
             if(ViewEq(attr, VIEW_STATIC("id"))) {
                 if(!VL_SerializeOpInt(ctx, &intVal)) {
-                    fprintf(stderr, "Expected integer value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected integer value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 meas.id = (uint16_t)intVal;
             } else if(ViewEq(attr, VIEW_STATIC("alias"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 meas.alias = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("name"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 meas.name = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
@@ -610,7 +783,7 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
                 } else if(ViewEq(viewVal, VIEW_STATIC("enum"))) {
                     meas.kind = MeasurementKind_Enum;
                 } else {
-                    fprintf(stderr, "Unknown type for measurement '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
+                    fprintf(stderr, "[ERROR] Unknown type for measurement '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("enumValues"))) {
@@ -622,6 +795,10 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
                 }
 
                 VL_ArrayEnd(ctx);
+            } else if(ViewEq(attr, VIEW_STATIC("protections"))) {
+                if(!ParseProtectionsForMeasurement(&meas, ctx, idx, file)) {
+                    return false;
+                }
             } else {
                 VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
             }
@@ -630,17 +807,22 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
         }
 
         if(meas.id >= 8192) {
-            fprintf(stderr, "Wrong id for measurement %d in file %s, must be in range [0, 8192)\n", idx, file);
+            fprintf(stderr, "[ERROR] Wrong id for measurement %d in file %s, must be in range [0, 8192)\n", idx, file);
             return false;
         }
 
         if(!CheckIdentifier(meas.alias)) {
-            fprintf(stderr, "Invalid alias '%s' for measurement %d in file %s, must be an alphanumeric string starting without a number\n", meas.alias, idx, file);
+            fprintf(stderr, "[ERROR] Invalid alias '%s' for measurement %d in file %s, must be an alphanumeric string starting without a number\n", meas.alias, idx, file);
+            return false;
+        }
+
+        if(meas.kind == MeasurementKind_None) {
+            fprintf(stderr, "[ERROR] Expected a measurement type for measurement %d in file %s\n", idx, file);
             return false;
         }
 
         if((meas.kind == MeasurementKind_Enum) && (meas.enumValues.count == 0)) {
-            fprintf(stderr, "Expected enumValues to have at least one enum value when type is \"enum\" for measurement %d in file %s\n", idx, file);
+            fprintf(stderr, "[ERROR] Expected enumValues to have at least one enum value when type is \"enum\" for measurement %d in file %s\n", idx, file);
             return false;
         }
 
@@ -1113,6 +1295,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     // order callbacks
     for(size_t i = 0; i < data->orders.count; i++) {
         Packet *order = data->orders.items + i;
+        // TODO: order protections...
         SbAppendf(sb,
             "  static void %s_cb()\n"
             "  {\n"
@@ -1233,6 +1416,86 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
     SbAppendCstr(sb, "};\n");
 
+    /////////////////////////////
+    // Protections
+    ////////////////////////////
+
+    MeasurementList protectionMeasurements = {0};
+
+    for(size_t packIdx = 0; packIdx < data->packets.count; packIdx++) {
+        packMeas.count = 0;
+        Packet *pack = data->packets.items + packIdx;
+
+        // gather measurement list from packet/order
+        for(size_t measIdx = 0; measIdx < pack->variables.count; measIdx++) {
+            char *name = pack->variables.items[measIdx];
+            Measurement *meas = 0;
+            for(size_t searchIdx = 0; searchIdx < data->measurements.count; searchIdx++) {
+                // search value
+                Measurement *sv = data->measurements.items + searchIdx;
+                if(!strcmp(name, sv->alias)) {
+                    meas = sv;
+                    break;
+                }
+            }
+
+            // no need to check if we found the measurement since this is already checked
+            // before, when generating structs for packets/orders
+
+            DaAppend(&packMeas, *meas);
+        }
+
+        for(size_t measIdx = 0; measIdx < packMeas.count; measIdx++) {
+            Measurement *meas = packMeas.items + measIdx;
+            if(meas->protections.count == 0) {
+                continue;
+            }
+
+            DaAppend(&protectionMeasurements, *meas);
+
+            SbAppendf(sb,
+                "inline constexpr auto %s_protection = Protections::protection<%d, Comms::packet_%s_data.%s>(\n",
+                meas->alias, meas->id, pack->name, meas->alias
+            );
+
+            for(size_t protIdx = 0; protIdx < meas->protections.count; protIdx++) {
+                Protection *prot = meas->protections.items + protIdx;
+
+                SbAppendf(sb, "  Protections::Rules::%s", ProtectionKindToString(prot->kind));
+                if(prot->shouldFault) {
+                    SbAppendCstr(sb, "_warning");
+                }
+                SbAppendf(sb, "(%f", (float)prot->value[0]);
+                if(prot->kind == ProtectionKind_Range) {
+                    SbAppendf(sb, ", %f", (float)prot->value[1]);
+                }
+                if(prot->time > 0) {
+                    SbAppendf(sb, ", %f", (float)prot->time / 1000000.0f);
+                }
+                SbAppendCstr(sb, ")");
+                if((protIdx + 1) < meas->protections.count) {
+                    SbAppendCstr(sb, ",");
+                }
+                SbAppendCstr(sb, "\n");
+            }
+
+            SbAppendCstr(sb, ");");
+        }
+    }
+    SbAppendCstr(sb, "\n");
+
+    if(protectionMeasurements.count > 0) {
+        SbAppendCstr(sb, "#define protection_defs \\\n");
+
+        for(size_t i = 0; i < protectionMeasurements.count; i++) {
+            Measurement *meas = protectionMeasurements.items + i;
+            SbAppendf(sb, "  %s_protection", meas->alias);
+            if((i + 1) < protectionMeasurements.count) {
+                SbAppendCstr(sb, ", \\\n");
+            }
+        }
+    }
+
     err = WriteEntireFile("../Communications/Comms.hpp", sb->items, sb->count);
     if(err != VL_ERROR_NO_ERROR) {
         fprintf(stderr, "Could not write file 'Communications/Comms.hpp': %d\n", err);
@@ -1240,6 +1503,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     }
 
     SbFree(packMeas);
+    SbFree(protectionMeasurements);
     return true;
 }
 
@@ -1251,8 +1515,6 @@ int main(int argc, char **argv)
     }
 
     string_builder backing = {0};
-
-    // TODO: Recieve the path to JSON_ADE/ADJ too?
 
     const char *adj_path = "ADJ";
     if(!VL_FileExists(adj_path)) {
