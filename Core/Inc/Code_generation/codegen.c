@@ -144,6 +144,7 @@ typedef struct {
 char* FindBoardJson(const char *board, string_builder *sb)
 {
     if(!SbReadEntireFile("boards.json", sb)) {
+        fprintf(stderr, "[ERROR] Could not read file %s\n", "boards.json");
         return 0;
     }
 
@@ -293,6 +294,7 @@ const char *ProtectionKindToString(ProtectionKind kind)
 bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
 {
     if(!SbReadEntireFile(file, sb)) {
+        fprintf(stderr, "[ERROR] Could not read file %s\n", file);
         return false;
     }
 
@@ -1533,7 +1535,9 @@ int main(int argc, char **argv)
     }
 
     const char *starting_dir = VL_temp_GetCurrentDir();
+    fprintf(stderr, "[DEBUG] Current directory: %s\n", starting_dir);
 
+    fprintf(stderr, "[DEBUG] Changing directory to %s\n", adj_path);
     if(!VL_SetCurrentDir(adj_path)) {
         fprintf(stderr, "[ERROR] Could not change directory to %s\n", adj_path);
         return 1;
