@@ -194,14 +194,12 @@ version: 1.0
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 */
 
-#include <stdint.h>
-#include <stdbool.h>
-
-#if defined(__gnu_linux__)
-#ifndef _GNU_SOURCE
+#if defined(__gnu_linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
-#endif
+
+#include <stdint.h>
+#include <stdbool.h>
 
 #ifndef VLIBPROC
 # define VLIBPROC
@@ -1121,10 +1119,6 @@ version: 1.5.8
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 */
 
-#if !defined(_WIN32) && !defined(_GNU_SOURCE)
-# define _GNU_SOURCE
-#endif
-
 // Huge TODO: Try to do this without stdlib.h?
 #include <stdlib.h>
 #include <string.h>
@@ -1140,9 +1134,6 @@ licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 #include <io.h>
 #else
 
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
 #include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -5880,6 +5871,7 @@ version: 1.0
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 */
 
+#include <poll.h>
 #include <time.h>
 #include <errno.h>
 #include <fcntl.h>
