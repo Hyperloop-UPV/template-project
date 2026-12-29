@@ -197,6 +197,12 @@ licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 #include <stdint.h>
 #include <stdbool.h>
 
+#if defined(__gnu_linux__)
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#endif
+
 #ifndef VLIBPROC
 # define VLIBPROC
 #endif
