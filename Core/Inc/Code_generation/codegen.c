@@ -179,12 +179,16 @@ char* FindBoardJson(const char *board, string_builder *sb)
 // checks if it's a valid C variable name
 bool CheckIdentifier(char *identifier)
 {
-    bool ok = (identifier[0] >= '_') ||
+    if(!identifier || identifier[0] == '\0') {
+        return false;
+    }
+
+    bool ok = (identifier[0] == '_') ||
         (identifier[0] >= 'a' && identifier[0] <= 'z') ||
         (identifier[0] >= 'A' && identifier[0] <= 'Z');
 
     for(identifier++; ok && *identifier; identifier++) {
-        ok = (identifier[0] >= '_') ||
+        ok = (identifier[0] == '_') ||
              (identifier[0] >= 'a' && identifier[0] <= 'z') ||
              (identifier[0] >= 'A' && identifier[0] <= 'Z') ||
              (identifier[0] >= '0' && identifier[0] <= '9');
@@ -682,35 +686,36 @@ bool ParseProtectionsForMeasurement(Measurement *meas, vl_serialize_context *ctx
                 VL_Log(VL_INFO, "Ignoring unknown attribute '"VIEW_FMT"'", VIEW_ARG(attr));
             }
 
-            bool fail = false;
-
-            if(prot->kind == ProtectionKind_None) {
-                fprintf(stderr, "[ERROR] expected a 'type' field for elem %d of protections array in measurement %d in file %s",
-                    protIdx, measIdx, file
-                );
-                fail = true;
-            }
-
-            if(!foundFirstValue) {
-                fprintf(stderr, "[ERROR] Expected a 'value' field for elem %d of protections array in measurement %d in file %s\n",
-                    protIdx, measIdx, file
-                );
-                fail = true;
-            }
-
-            if((prot->kind == ProtectionKind_Range) && !foundSecondValue) {
-                fprintf(stderr, "[ERROR] Expected 2 values in 'value' array for elem %d of protections array in measurement %d in file %s\n",
-                    protIdx, measIdx, file
-                );
-                fail = true;
-            }
-
-            if(fail) {
-                return false;
-            }
-
             attr.count = 0;
         }
+
+        bool fail = false;
+
+        if(prot->kind == ProtectionKind_None) {
+            fprintf(stderr, "[ERROR] expected a 'type' field for elem %d of protections array in measurement %d in file %s",
+                protIdx, measIdx, file
+            );
+            fail = true;
+        }
+
+        if(!foundFirstValue) {
+            fprintf(stderr, "[ERROR] Expected a 'value' field for elem %d of protections array in measurement %d in file %s\n",
+                protIdx, measIdx, file
+            );
+            fail = true;
+        }
+
+        if((prot->kind == ProtectionKind_Range) && !foundSecondValue) {
+            fprintf(stderr, "[ERROR] Expected 2 values in 'value' array for elem %d of protections array in measurement %d in file %s\n",
+                protIdx, measIdx, file
+            );
+            fail = true;
+        }
+
+        if(fail) {
+            return false;
+        }
+
         VL_ObjectEnd(ctx);
     }
 
@@ -1016,6 +1021,7 @@ bool ParseMeasurements(Codegen_Data *data, string_builder *sb)
     for(size_t i = 0; i < data->measurements_files.count; i++) {
         const char *file = data->measurements_files.items[i];
         if(!SbReadEntireFile(file, sb)) {
+            fprintf(stderr, "[ERROR] Could not read file: %s\n", file);
             return false;
         }
 
@@ -1035,6 +1041,7 @@ bool ParsePackets(Codegen_Data *data, string_builder *sb)
     for(size_t i = 0; i < data->packets_files.count; i++) {
         const char *file = data->packets_files.items[i];
         if(!SbReadEntireFile(file, sb)) {
+            fprintf(stderr, "[ERROR] Could not read file: %s\n", file);
             return false;
         }
 
@@ -1054,6 +1061,7 @@ bool ParseSockets(Codegen_Data *data, string_builder *sb)
     for(size_t i = 0; i < data->sockets_files.count; i++) {
         const char *file = data->sockets_files.items[i];
         if(!SbReadEntireFile(file, sb)) {
+            fprintf(stderr, "[ERROR] Could not read file: %s\n", file);
             return false;
         }
 
@@ -1540,9 +1548,13 @@ int main(int argc, char **argv)
     // pretty big arena allocated in globals to keep all strings
     data.arena = &arenaTemp;
 
+    fprintf(stderr, "[CODEGEN] Parsing general_info.json...\n");
+
     if(!ParseGeneralInfoJSON(&data, "general_info.json", &backing)) {
         return 1;
     }
+
+    fprintf(stderr, "[CODEGEN] Parsing %s...\n", file);
 
     if(!ParseBoardJson(&data, file, &backing)) {
         return 1;
@@ -1556,13 +1568,19 @@ int main(int argc, char **argv)
 
     free(file);
 
+    fprintf(stderr, "[CODEGEN] Parsing measurements...\n");
+
     if(!ParseMeasurements(&data, &backing)) {
         return 1;
     }
 
+    fprintf(stderr, "[CODEGEN] Parsing packets...\n");
+
     if(!ParsePackets(&data, &backing)) {
         return 1;
     }
+
+    fprintf(stderr, "[CODEGEN] Parsing sockets...\n");
 
     if(!ParseSockets(&data, &backing)) {
         return 1;
@@ -1571,6 +1589,8 @@ int main(int argc, char **argv)
     // done parsing
     // now code generation...
     VL_SetCurrentDir(starting_dir);
+
+    fprintf(stderr, "[CODEGEN] Generating Comms.hpp and Comms.cpp...\n");
 
     if(!GenerateCode(&data, &backing)) {
         return 1;
