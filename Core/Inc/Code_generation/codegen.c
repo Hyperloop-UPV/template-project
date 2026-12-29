@@ -148,6 +148,13 @@ char* FindBoardJson(const char *board, string_builder *sb)
         return 0;
     }
 
+    fprintf(stderr,
+        "[DEBUG] Read from file %s:\n"
+        "%.*s",
+        "boards.json",
+        (int)sb->count, sb->items
+    );
+
     vl_serialize_context ctx = GetDeserializeContext(SerializeType_JSON, .buffer = sb->items, .buffer_size = sb->count);
 
     VL_ObjectBegin(&ctx);
@@ -1545,6 +1552,7 @@ int main(int argc, char **argv)
 
     char *file = FindBoardJson(argv[1], &backing);
     if(!file) {
+        fprintf(stderr, "[ERROR] Could not find board '%s' json file\n", argv[1]);
         return 1;
     }
 

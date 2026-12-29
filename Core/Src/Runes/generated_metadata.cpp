@@ -4,7 +4,7 @@
 */
 extern "C"{
     // about 30 is the maximum but do 32 for alignment
-    const char COMPILATION_DATE[32] = "20261229T174557";
+    const char COMPILATION_DATE[32] = "20261229T175931";
 
     // 16 bytes because short hash is 8 bytes + null terminator + alignment
     const char STLIB_COMMIT_HASH[16] = "9f4993dc";
@@ -13,7 +13,7 @@ extern "C"{
     const char ADJ_COMMIT_HASH[16] = "--------";
 
     // 16 bytes because short hash is 8 bytes + null terminator + alignment
-    const char BOARD_COMMIT_HASH[16] = "311c99d9";
+    const char BOARD_COMMIT_HASH[16] = "9c5d8989";
 
     const char DESCRIPTION[255]  __attribute__((section(".metadata_pool")))=
         "****************"  // placeholder for beggining
