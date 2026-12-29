@@ -1134,6 +1134,9 @@ licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 #include <io.h>
 #else
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -5913,9 +5916,9 @@ VLIBPROC bool VL_FileRead(vl_fd fd, void *bytes, uint32_t bytesSize, uint32_t *b
       return false;
     }
 
-    size_t toRead = min((size_t)bytesSize, LINUX_MAX_FILE_READ_WRITE);
-    ssize_t bytes = read(fd, bytes, toRead);
-    *bytesRead = (uint32_t)bytes;
+    size_t toRead = VL_min((size_t)bytesSize, LINUX_MAX_FILE_READ_WRITE);
+    ssize_t bytes_ssize = read(fd, bytes, toRead);
+    *bytesRead = (uint32_t)bytes_ssize;
     return bytes > 0;
 }
 
@@ -6022,7 +6025,7 @@ vl_platform_error ReadFileChunk(vl_file_chunk *chunk, const char *file, uint32_t
 
 VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file, char **result, size_t *resultSize)
 {
-    Assert(arena && file && result && resultSize);
+    VL_Assert(arena && file && result && resultSize);
     int fd = open(file, O_RDONLY);
     if(fd == -1) {
         if(errno == EACCES || errno == EPERM) return VL_ERROR_FILE_ACCESS_DENIED;
@@ -6067,6 +6070,7 @@ VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file,
     }
 
     close(fd);
+    return VL_ERROR_NO_ERROR;
 }
 
 VLIBPROC vl_platform_error WriteEntireFile(const char *file, const void *data, size_t size)
