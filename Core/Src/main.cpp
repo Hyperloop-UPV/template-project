@@ -3,6 +3,8 @@
 #include "ST-LIB.hpp"
 #include "ErrorHandler/ErrorHandler.hpp"
 
+#include "Communications/Comms.hpp"
+
 using namespace ST_LIB;
 
 #ifndef EXAMPLE_SELECTED

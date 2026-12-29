@@ -403,6 +403,8 @@ licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 #if defined(_MSC_VER)
 #include <intrin.h>
 #endif
+#include <stdint.h>
+#include <stddef.h>
 
 /* Returns the number of leading 0-bits in val, starting at the most significant bit position
  * If val is 0, the result is undefined
@@ -621,7 +623,7 @@ uint32_t CountTrailingZerosSafeU64(uint64_t val)
 file: vl_arena.h
 date: 12 Dec. 2026
 author: Víctor López Cortés
-version: 1.0
+version: 1.1
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 */
 
@@ -730,13 +732,13 @@ ARENAPROC void ArenaRejoinMultiple_Impl(memory_arena *arena, memory_arena **spli
 #ifndef VICLIB_NO_TEMP_ARENA
 extern memory_arena arenaTemp;
 
-# define VL_TempReset() ArenaClear(&arenaTemp, true)
+# define VL_TempReset() ArenaClear(&arenaTemp, false)
 // will align to 4 bytes unless specified otherwise
 # define VL_TempAlloc(size, ...) ArenaPushSize_Opt(VL_CLITERAL(ArenaPushSize_opts){.Arena = &arenaTemp, .RequestSize = (size), __VA_ARGS__})
 # define VL_Temp_strdup(s) Arena_strdup(&arenaTemp, s)
 # define VL_Temp_strndup(s, n) Arena_strndup(&arenaTemp, s, n)
 # define VL_TempSave() arenaTemp.used
-# define VL_TempRewind(checkpoint) arenaTemp.used = checkpoint;
+# define VL_TempRewind(checkpoint) do { arenaTemp.used = checkpoint; } while(0)
 #endif
 
 #endif // VL_ARENA_H
@@ -1014,7 +1016,7 @@ typedef HANDLE vl_fd;
 #define VL_WIN32_ERR_MSG_SIZE (4 * 1024)
 #endif // VL_WIN32_ERR_MSG_SIZE
 
-#elif defined(__gnu_linux__) || defined(__APPLE__) && defined(__MACH__)
+#elif defined(__gnu_linux__) || defined(__APPLE__) && defined(__MACH__) || defined(__CYGWIN__) || defined(__MSYS__)
 
 // NOTE: I think this works on all of unix (including macos)
 typedef int vl_proc;
@@ -2093,6 +2095,7 @@ ARENAPROC void ArenaInit(memory_arena *arena, size_t size, void *base)
     arena->size = size;
     arena->base = (uint8_t*)base;
     arena->scratchCount = 0;
+    arena->splitCount = 0;
 }
 
 ARENAPROC size_t ArenaGetAlignmentOffset(memory_arena *arena, size_t alignment)
@@ -5163,7 +5166,7 @@ static bool JSON_ExpectAttributeName(vl_serialize_context *ctx, view *name)
         found_expected = found_expected && ViewChopStartsWith(&remaining, *name);
     } else {
         name->items = remaining.items;
-        for(int i = 0; i < remaining.count; i++) {
+        for(size_t i = 0; i < remaining.count; i++) {
             if(remaining.items[i] == '"') {
                 name->count = i;
                 remaining.count -= i;
