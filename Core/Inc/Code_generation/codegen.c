@@ -1195,7 +1195,10 @@ int main(int argc, char **argv)
 
     string_builder backing;
 
-    // TODO: Recieve the path to JSON_ADE too?
+    // TODO: Recieve the path to JSON_ADE/ADJ too?
+
+    const char *adj_path = "ADJ";
+    
 
     const char *starting_dir = VL_temp_GetCurrentDir();
 
