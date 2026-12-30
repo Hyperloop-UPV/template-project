@@ -70,7 +70,7 @@ message(STATUS "Using ST-LIB target: ${STLIB_LIBRARY}")
 
 # adj codegen
 set(CODEGEN_DIR ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation)
-set(CODEGEN_SRC ${CODEGEN_DIR}/codegen.c)
+set(CODEGEN_SRC ${CODEGEN_DIR}/codegen_main.c)
 
 # Locate JSON folder: JSON_ADE or ADJ. Fail only if neither exists.
 if(IS_DIRECTORY "${CODEGEN_DIR}/ADJ")
