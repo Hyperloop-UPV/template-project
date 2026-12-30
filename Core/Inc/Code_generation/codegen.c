@@ -866,21 +866,21 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
         while(VL_AttributeNameView(ctx, &attr)) {
             if(ViewEq(attr, VIEW_STATIC("id"))) {
                 if(!VL_SerializeOpInt(ctx, &intVal)) {
-                    fprintf(stderr, "Expected integer value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected integer value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 pack.id = (uint16_t)intVal;
             } else if(ViewEq(attr, VIEW_STATIC("name"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 pack.name = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
@@ -889,7 +889,7 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
                 } else if(ViewEq(viewVal, VIEW_STATIC("order"))) {
                     kind = 2;
                 } else {
-                    fprintf(stderr, "Unknown type for packet '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
+                    fprintf(stderr, "[ERROR] Unknown type for packet '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("variables"))) {
@@ -903,7 +903,7 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
                 VL_ArrayEnd(ctx);
             } else if(ViewEq(attr, VIEW_STATIC("period_type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
@@ -912,12 +912,12 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
                 } else if(ViewEq(viewVal, VIEW_STATIC("ms"))) {
                     multiplier = 1000.0;
                 } else {
-                    fprintf(stderr, "Unknown period_type for packet '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
+                    fprintf(stderr, "[ERROR] Unknown period_type for packet '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("period"))) {
                 if(!VL_SerializeOpFloat(ctx, &period)) {
-                    fprintf(stderr, "Expected numeric value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected numeric value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
             } else {
@@ -928,26 +928,26 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
         }
 
         if(pack.id >= 8192) {
-            fprintf(stderr, "Wrong id for packet %d in file %s, must be in range [0, 8192)\n", idx, file);
+            fprintf(stderr, "[ERROR] Wrong id for packet %d in file %s, must be in range [0, 8192)\n", idx, file);
             return false;
         }
         
         if(kind == 1) {
             if(pack.variables.count == 0) {
-                fprintf(stderr, "Need at least one variable for packet %d in file %s\n", idx, file);
+                fprintf(stderr, "[ERROR] Need at least one variable for packet %d in file %s\n", idx, file);
                 return false;
             }
 
             DaAppend(&data->packets, pack);
         } else if(kind == 2) {
             if(period != 0.0 || multiplier != 0.0) {
-                fprintf(stderr, "Not sending an order with a period so why specify it? order %d in file %s\n", idx, file);
+                fprintf(stderr, "[ERROR] Not sending an order with a period so why specify it? order %d in file %s\n", idx, file);
                 return false;
             }
 
             DaAppend(&data->orders, pack);
         } else {
-            fprintf(stderr, "Expected type for packet %d in file %s, must be \"data\" or \"order\"\n", idx, file);
+            fprintf(stderr, "[ERROR] Expected type for packet %d in file %s, must be \"data\" or \"order\"\n", idx, file);
             return false;
         }
         
@@ -972,14 +972,14 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
         while(VL_AttributeNameView(ctx, &attr)) {
             if(ViewEq(attr, VIEW_STATIC("name"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 sock.name = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
@@ -988,19 +988,19 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
                 if(ViewEq(viewVal, VIEW_STATIC("DatagramSocket"))) {}
                 else if(ViewEq(viewVal, VIEW_STATIC("ServerSocket"))) {}
                 else {
-                    fprintf(stderr, "Unknown type for socket '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
+                    fprintf(stderr, "[ERROR] Unknown type for socket '"VIEW_FMT"' in elem %d of array in file %s\n", VIEW_ARG(viewVal), idx, file);
                     return false;
                 }
             } else if(ViewEq(attr, VIEW_STATIC("port"))) {
                 if(!VL_SerializeOpInt(ctx, &intVal)) {
-                    fprintf(stderr, "Expected numeric value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected numeric value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
                 sock.port = (uint16_t)intVal;
             } else if(ViewEq(attr, VIEW_STATIC("remote_ip"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
-                    fprintf(stderr, "Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
 
@@ -1013,7 +1013,7 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
         }
 
         if(!sock.type || !sock.name || sock.port == 0) {
-            fprintf(stderr, "Expected socket type, name and port in elem %d of array in %s\n", idx, file);
+            fprintf(stderr, "[ERROR] Expected socket type, name and port in elem %d of array in %s\n", idx, file);
             return false;
         }
 
@@ -1105,7 +1105,7 @@ bool GeneratePacketStructs(Codegen_Data *data, string_builder *sb, PacketList pa
             }
 
             if(!meas) {
-                fprintf(stderr, "Couldn't find measurement %s in measurements array from packet with id %d\n", name, pack->id);
+                fprintf(stderr, "[ERROR] Couldn't find measurement %s in measurements array from packet with id %d\n", name, pack->id);
                 return false;
             }
 
@@ -1149,7 +1149,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
     vl_platform_error err = WriteEntireFile("../Communications/Comms.cpp", sb->items, sb->count);
     if(err != VL_ERROR_NO_ERROR) {
-        fprintf(stderr, "Could not write file 'Communications/Comms.cpp': %d\n", err);
+        fprintf(stderr, "[ERROR] Could not write file 'Communications/Comms.cpp': %d\n", err);
         return false;
     }
 
@@ -1515,7 +1515,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
     err = WriteEntireFile("../Communications/Comms.hpp", sb->items, sb->count);
     if(err != VL_ERROR_NO_ERROR) {
-        fprintf(stderr, "Could not write file 'Communications/Comms.hpp': %d\n", err);
+        fprintf(stderr, "[ERROR] Could not write file 'Communications/Comms.hpp': %d\n", err);
         return false;
     }
 
@@ -1574,7 +1574,7 @@ int main(int argc, char **argv)
 
     char *dir = VL_temp_DirName(file);
     if(!VL_SetCurrentDir(dir)) {
-        fprintf(stderr, "Could not change directory to %s\n", dir);
+        fprintf(stderr, "[ERROR] Could not change directory to %s\n", dir);
         return 1;
     }
 
