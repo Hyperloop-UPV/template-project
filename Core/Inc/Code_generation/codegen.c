@@ -288,11 +288,11 @@ const char *MeasurementKindToString(Measurement *meas)
 const char *ProtectionKindToString(ProtectionKind kind)
 {
     switch(kind) {
-        case ProtectionKind_Equal: return "Equal";
-        case ProtectionKind_NotEqual: return "NotEqual";
-        case ProtectionKind_Range: return "Range";
-        case ProtectionKind_Below: return "Below";
-        case ProtectionKind_Above: return "Above";
+        case ProtectionKind_Equal: return "equals";
+        case ProtectionKind_NotEqual: return "not_equals";
+        case ProtectionKind_Range: return "range";
+        case ProtectionKind_Below: return "below";
+        case ProtectionKind_Above: return "above";
         case ProtectionKind_None: return "unknown_type";
     }
     return "unknown_type";
@@ -378,12 +378,18 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
 
                     data->tftp_port = (uint16_t)intVal;
                 } else {
-                    VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                    VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
                 }
 
                 attr.count = 0;
             }
 
+            VL_ObjectEnd(&ctx);
+        } else if(ViewEq(attr, VIEW_STATIC("addresses"))) {
+            // ignore...
+            VL_ObjectBegin(&ctx);
+            VL_AttributeNameView(&ctx, &attr);
+            VL_SerializeOpView(&ctx, &viewVal);
             VL_ObjectEnd(&ctx);
         } else if(ViewEq(attr, VIEW_STATIC("message_ids"))) {
             VL_ObjectBegin(&ctx);
@@ -486,7 +492,7 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
 
                     data->message_ids.blcu_ack = (uint16_t)intVal;
                 } else {
-                    VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                    VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
                 }
 
                 attr.count = 0;
@@ -512,7 +518,7 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
                 attr.count = 0;
             }
             VL_ObjectEnd(&ctx);
-        } else {
+        } else if(ViewEq(attr, VIEW_STATIC("units"))) {
             // don't care but need to parse just in case it's above
             // addresses is an object with backend string
             // units are all strings
@@ -522,6 +528,8 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
                 attr.count = 0;
             }
             VL_ObjectEnd(&ctx);
+        } else {
+            VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
         }
 
         attr.count = 0;
@@ -588,7 +596,7 @@ bool ParseBoardJson(Codegen_Data *data, char *file, string_builder *sb)
             }
             VL_ArrayEnd(&ctx);
         } else {
-            VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+            VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
         }
         attr.count = 0;
     }
@@ -607,7 +615,8 @@ bool ParseProtectionsForMeasurement(Measurement *meas, vl_serialize_context *ctx
         return false;
     }
 
-    for(int protIdx = 0; VL_ObjectBegin(ctx); protIdx++) {
+    int protIdx = 0;
+    for(; VL_ObjectBegin(ctx); protIdx++) {
         if(protIdx >= (int)VL_ArrayLen(meas->protections.items)) {
             fprintf(stderr, "[ERROR] Too many protections in elem %d of array in file %s. Maximum is %d\n",
                 measIdx, file, (int)VL_ArrayLen(meas->protections.items)
@@ -619,6 +628,7 @@ bool ParseProtectionsForMeasurement(Measurement *meas, vl_serialize_context *ctx
         bool foundFirstValue = false;
         bool foundSecondValue = false;
 
+        attr.count = 0;
         while(VL_AttributeNameView(ctx, &attr)) {
             if(ViewEq(attr, VIEW_STATIC("type"))) {
                 if(!VL_SerializeOpView(ctx, &viewVal)) {
@@ -701,7 +711,7 @@ bool ParseProtectionsForMeasurement(Measurement *meas, vl_serialize_context *ctx
         bool fail = false;
 
         if(prot->kind == ProtectionKind_None) {
-            fprintf(stderr, "[ERROR] expected a 'type' field for elem %d of protections array in measurement %d in file %s",
+            fprintf(stderr, "[ERROR] expected a 'type' field for elem %d of protections array in measurement %d in file %s\n",
                 protIdx, measIdx, file
             );
             fail = true;
@@ -727,6 +737,7 @@ bool ParseProtectionsForMeasurement(Measurement *meas, vl_serialize_context *ctx
 
         VL_ObjectEnd(ctx);
     }
+    meas->protections.count = protIdx;
 
     VL_ArrayEnd(ctx);
 
@@ -814,7 +825,7 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
                     return false;
                 }
             } else {
-                VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
             }
 
             attr.count = 0;
@@ -826,18 +837,29 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
         }
 
         if(!CheckIdentifier(meas.alias)) {
-            fprintf(stderr, "[ERROR] Invalid alias '%s' for measurement %d in file %s, must be an alphanumeric string starting without a number\n", meas.alias, idx, file);
+            fprintf(stderr, "[ERROR] Invalid alias '%s' for measurement with id %d in file %s, must be an alphanumeric string starting without a number\n", meas.alias, meas.id, file);
             return false;
         }
 
         if(meas.kind == MeasurementKind_None) {
-            fprintf(stderr, "[ERROR] Expected a measurement type for measurement %d in file %s\n", idx, file);
+            fprintf(stderr, "[ERROR] Expected a measurement type for measurement %d in file %s\n", meas.id, file);
             return false;
         }
 
-        if((meas.kind == MeasurementKind_Enum) && (meas.enumValues.count == 0)) {
-            fprintf(stderr, "[ERROR] Expected enumValues to have at least one enum value when type is \"enum\" for measurement %d in file %s\n", idx, file);
-            return false;
+        if(meas.kind == MeasurementKind_Enum) {
+            if(meas.enumValues.count == 0) {
+                fprintf(stderr, "[ERROR] Expected enumValues to have at least one enum value when type is \"enum\" for measurement with id %d in file %s\n", meas.id, file);
+                return false;
+            }
+
+            for(size_t pIdx = 0; pIdx < meas.protections.count; pIdx++) {
+                Protection *prot = meas.protections.items + pIdx;
+                if((prot->kind != ProtectionKind_Equal) && (prot->kind != ProtectionKind_NotEqual)) {
+                    fprintf(stderr, "[ERROR] Invalid protection kind in protection %d of measurement with id %d in file %s. Expected Equals or NotEquals for enums\n",
+                        (int)pIdx, meas.id, file
+                    );
+                }
+            }
         }
 
         DaAppend(&data->measurements, meas);
@@ -921,7 +943,7 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
                     return false;
                 }
             } else {
-                VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
             }
 
             attr.count = 0;
@@ -1006,7 +1028,7 @@ bool ParseSocketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
 
                 sock.remote_ip = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else {
-                VL_Log(VL_INFO, "Ignored attribute " VIEW_FMT, VIEW_ARG(attr));
+                VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
             }
 
             attr.count = 0;
@@ -1085,37 +1107,49 @@ bool ParseSockets(Codegen_Data *data, string_builder *sb)
     return true;
 }
 
+bool FindPacketMeasurements(Codegen_Data *data, Packet *pack, MeasurementList *result)
+{
+    result->count = 0;
+    for(size_t measIdx = 0; measIdx < pack->variables.count; measIdx++) {
+        char *name = pack->variables.items[measIdx];
+        Measurement *meas = 0;
+        for(size_t searchIdx = 0; searchIdx < data->measurements.count; searchIdx++) {
+            // search value
+            Measurement *sv = data->measurements.items + searchIdx;
+            if(!strcmp(name, sv->alias)) {
+                meas = sv;
+                break;
+            }
+        }
+
+        if(!meas) {
+            fprintf(stderr, "[ERROR] Couldn't find measurement %s in measurements array from packet with id %d\n", name, pack->id);
+            return false;
+        }
+
+        DaAppend(result, *meas);
+    }
+    return true;
+}
+
 // packMeas is used as a backing temporary buffer
-bool GeneratePacketStructs(Codegen_Data *data, string_builder *sb, PacketList packets, MeasurementList *packMeas)
+bool GeneratePacketStructs(Codegen_Data *data, string_builder *sb, PacketList packets, MeasurementList *packMeas, bool packed, const char *suffix)
 {
     for(size_t packIdx = 0; packIdx < packets.count; packIdx++) {
-        packMeas->count = 0;
-
         Packet *pack = packets.items + packIdx;
-        for(size_t measIdx = 0; measIdx < pack->variables.count; measIdx++) {
-            char *name = pack->variables.items[measIdx];
-            Measurement *meas = 0;
-            for(size_t searchIdx = 0; searchIdx < data->measurements.count; searchIdx++) {
-                // search value
-                Measurement *sv = data->measurements.items + searchIdx;
-                if(!strcmp(name, sv->alias)) {
-                    meas = sv;
-                    break;
-                }
-            }
-
-            if(!meas) {
-                fprintf(stderr, "[ERROR] Couldn't find measurement %s in measurements array from packet with id %d\n", name, pack->id);
-                return false;
-            }
-
-            DaAppend(packMeas, *meas);
+        if(!FindPacketMeasurements(data, pack, packMeas)) {
+            return false;
         }
 
         if(packMeas->count > 0) {
             // TODO: packet name should be checked in case it's not a valid identifier
             //       (when parsing)
-            SbAppendf(sb, "  struct __attribute__((packed)) %s {\n", MakeAdaCase(pack->name));
+            SbAppendf(sb,
+                "  struct %s%s%s {\n",
+                packed ? "__attribute__((packed))" : "",
+                MakeAdaCase(pack->name),
+                suffix
+            );
             for(size_t measIdx = 0; measIdx < packMeas->count; measIdx++) {
                 Measurement *meas = packMeas->items + measIdx;
                 SbAppendf(sb, "    %s %s;\n", MeasurementKindToString(meas), meas->alias);
@@ -1126,6 +1160,22 @@ bool GeneratePacketStructs(Codegen_Data *data, string_builder *sb, PacketList pa
 
     packMeas->count = 0;
     return true;
+}
+
+void GenerateCopyFromFakeToReal(Codegen_Data *data, string_builder *sb, Packet *pack, MeasurementList *packMeas, const char *indent)
+{
+    const char *realname = temp_sprintf("_packet_%s_data_real", pack->name);
+    const char *fakename = temp_sprintf("packet_%s_data", pack->name);
+
+    FindPacketMeasurements(data, pack, packMeas);
+    for(size_t k = 0; k < packMeas->count; k++) {
+        Measurement *meas = packMeas->items + k;
+        SbAppendf(sb,
+            "%s%s.%s = %s.%s;\n",
+            indent,
+            realname, meas->alias, fakename, meas->alias
+        );
+    }
 }
 
 bool GenerateCode(Codegen_Data *data, string_builder *sb)
@@ -1192,10 +1242,21 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
     // packets
     MeasurementList packMeas = {0};
-    if(!GeneratePacketStructs(data, sb, data->packets, &packMeas)) {
+    if(!GeneratePacketStructs(data, sb, data->packets, &packMeas, false, "")) {
         return false;
     }
-    if(!GeneratePacketStructs(data, sb, data->orders, &packMeas)) {
+    // TODO: Packets are copied from 'fake' packets to real ones when sending the data
+    //       'fake' packets are used for checking protections which require aligned access
+    //       when the backend has support for implicitly aligned packets, this will change
+    //       there will be no more '_Real' packets since all packets will be implicitly aligned
+    //       and not packed with __attribute__((packed))
+    if(!GeneratePacketStructs(data, sb, data->packets, &packMeas, true, "_Real")) {
+        return false;
+    }
+    // NOTE: orders can be packed, that's fine, it will make order protections slower but
+    //       we don't really care about that much since they are only ran each time an order is
+    //       recieved from backend which is very little
+    if(!GeneratePacketStructs(data, sb, data->orders, &packMeas, true, "")) {
         return false;
     }
 
@@ -1209,6 +1270,24 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         Packet *pack = data->packets.items + i;
         SbAppendf(sb, "  inline static %s packet_%s_data{};\n", MakeAdaCase(pack->name), pack->name);
     }
+
+    // TODO: Packets are copied from 'fake' packets to real ones when sending the data
+    //       'fake' packets are used for checking protections which require aligned access
+    //       when the backend has support for implicitly aligned packets, this will change
+    //       there will be no more '_Real' packets since all packets will be implicitly aligned
+    //       and not packed with __attribute__((packed))
+    SbAppendCstr(sb, "\n");
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        SbAppendCstr(sb,
+            "  // This is a private struct only used when sending\n"
+            "  // The current API expects a this packet to be copied from the non '_real' version\n"
+            "  // when sending, but only then since protections use the non '_real' version\n"
+            "  // This will be changed when the backend supports implicitly aligned packets\n"
+        );
+        SbAppendf(sb, "  inline static %s _packet_%s_data_real{};\n", MakeAdaCase(pack->name), pack->name);
+    }
+
     SbAppendCstr(sb, "\n");
     for(size_t i = 0; i < data->packets.count; i++) {
         Packet *pack = data->packets.items + i;
@@ -1309,6 +1388,29 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     // functions/methods
     /////////////////////////////
 
+    // packet copy helper
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        SbAppendf(sb,
+            "  // This copy is needed because:\n"
+            "  // The current API expects a this packet to be copied from the non '_real' version\n"
+            "  // when sending, but only then since protections use the non '_real' version\n"
+            "  // This will be changed when the backend supports implicitly aligned packets\n"
+            "  static void copy_packet_%s()\n"
+            "  {\n",
+            pack->name
+        );
+
+        GenerateCopyFromFakeToReal(
+            data, sb, pack, &packMeas,
+            "    " // indentation
+        );
+
+        SbAppendCstr(sb,
+            "  }\n"
+        );
+    }
+
     // order callbacks
     for(size_t i = 0; i < data->orders.count; i++) {
         Packet *order = data->orders.items + i;
@@ -1332,8 +1434,16 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
     for(size_t i = 0; i < data->packets.count; i++) {
         Packet *pack = data->packets.items + i;
+
+        SbAppendCstr(sb,
+            "    // _packet_..._real is a private struct only used when sending\n"
+            "    // The current API expects a this packet to be copied from the non '_real' version\n"
+            "    // when sending, but only then since protections use the non '_real' version\n"
+            "    // This will be changed when the backend supports implicitly aligned packets\n"
+        );
+
         SbAppendf(sb,
-            "    ok = ok && packet_%s.init(%u, &packet_%s_data, sizeof(packet_%s_data));\n",
+            "    ok = ok && packet_%s.init(%u, &_packet_%s_data_real, sizeof(_packet_%s_data_real));\n",
             pack->name,
             pack->id,
             pack->name,
@@ -1405,11 +1515,46 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             int count = period_count.items[i][1];
 
             SbAppendf(sb,
-                "    Scheduler::register_task(%d, []{\n"
+                "    Scheduler::register_task(%d, []{\n",
+                period / count
+            );
+
+            SbAppendCstr(sb,
+                "      // This copy is needed because:\n"
+                "      // The current API expects a this packet to be copied from the non '_real' version\n"
+                "      // when sending, but only then since protections use the non '_real' version\n"
+                "      // This will be changed when the backend supports implicitly aligned packets\n"
+            );
+            SbAppendf(sb,
+                "      switch(rr_packets_%d_idx) {\n",
+                (int)i
+            );
+
+            int j = 0;
+            for(size_t pIdx = 0; pIdx < data->packets.count; pIdx++) {
+                Packet *pack = data->packets.items + pIdx;
+                if(period_count.items[i][0] == pack->period) {
+                    SbAppendf(sb,
+                        "      case %d: {\n"
+                        "        copy_packet_%s();\n"
+                        "      } break;\n",
+                        j,
+                        pack->name
+                    );
+
+                    j++;
+                }
+            }
+
+            // end of switch case
+            SbAppendCstr(sb,
+                "      }\n"
+            );
+
+            SbAppendf(sb,
                 "      %s->send_packet(*rr_packets_%d[rr_packets_%d_idx]);\n"
                 "      rr_packets_%d_idx = (rr_packets_%d_idx + 1) %% %d;\n"
                 "    });\n",
-                period / count,
                 datagramsocket, (int)i, (int)i,
                 (int)i, (int)i, count
             );
@@ -1419,9 +1564,15 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 if(period_count.items[i][0] == pack->period) {
                     SbAppendf(sb,
                         "    Scheduler::register_task(" S64_Fmt ", []{\n"
+                        "      // This copy is needed because:\n"
+                        "      // The current API expects a this packet to be copied from the non '_real' version\n"
+                        "      // when sending, but only then since protections use the non '_real' version\n"
+                        "      // This will be changed when the backend supports implicitly aligned packets\n"
+                        "      copy_packet_%s();\n"
                         "      %s->send_packet(%s);\n"
                         "    });\n",
                         pack->period,
+                        pack->name,
                         datagramsocket, pack->name
                     );
                 }
@@ -1440,32 +1591,18 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     MeasurementList protectionMeasurements = {0};
 
     for(size_t packIdx = 0; packIdx < data->packets.count; packIdx++) {
-        packMeas.count = 0;
         Packet *pack = data->packets.items + packIdx;
+        FindPacketMeasurements(data, pack, &packMeas);
 
-        // gather measurement list from packet/order
-        for(size_t measIdx = 0; measIdx < pack->variables.count; measIdx++) {
-            char *name = pack->variables.items[measIdx];
-            Measurement *meas = 0;
-            for(size_t searchIdx = 0; searchIdx < data->measurements.count; searchIdx++) {
-                // search value
-                Measurement *sv = data->measurements.items + searchIdx;
-                if(!strcmp(name, sv->alias)) {
-                    meas = sv;
-                    break;
-                }
-            }
-
-            // no need to check if we found the measurement since this is already checked
-            // before, when generating structs for packets/orders
-
-            DaAppend(&packMeas, *meas);
-        }
-
+        bool firstProtection = true;
         for(size_t measIdx = 0; measIdx < packMeas.count; measIdx++) {
             Measurement *meas = packMeas.items + measIdx;
             if(meas->protections.count == 0) {
                 continue;
+            }
+
+            if(firstProtection) {
+                SbAppendCstr(sb, "\n");
             }
 
             DaAppend(&protectionMeasurements, *meas);
@@ -1482,9 +1619,49 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 if(prot->shouldFault) {
                     SbAppendCstr(sb, "_warning");
                 }
-                SbAppendf(sb, "(%f", (float)prot->value[0]);
-                if(prot->kind == ProtectionKind_Range) {
-                    SbAppendf(sb, ", %f", (float)prot->value[1]);
+
+                const char *format;
+                switch(meas->kind) {
+                    case MeasurementKind_Bool:
+                    case MeasurementKind_Uint8:
+                    case MeasurementKind_Uint16:
+                    case MeasurementKind_Uint32:
+                    case MeasurementKind_Uint64: {
+                        format = U64_Fmt;
+                    } break;
+
+                    case MeasurementKind_Sint8:
+                    case MeasurementKind_Sint16:
+                    case MeasurementKind_Sint32:
+                    case MeasurementKind_Sint64: {
+                        format = S64_Fmt;
+                    } break;
+
+                    case MeasurementKind_Float32: {
+                        format = "%f";
+                    } break;
+                    case MeasurementKind_Float64: {
+                        format = "%lf";
+                    } break;
+
+                    default: format = "";
+                }
+
+                SbAppendCstr(sb, "(");
+                if(meas->kind != MeasurementKind_Enum) {
+                    SbAppendf(sb, format, prot->value[0]);
+                    if(prot->kind == ProtectionKind_Range) {
+                        SbAppendCstr(sb, ", ");
+                        SbAppendf(sb, format, prot->value[1]);
+                    }
+                } else {
+                    char **enumVals = meas->enumValues.items;
+                    char *enumName = MakeAdaCase(meas->alias);
+                    SbAppendf(sb, "Comms::%s::%s", enumName, enumVals[(int)prot->value[0]]);
+                    if(prot->kind == ProtectionKind_Range) {
+                        SbAppendCstr(sb, ", ");
+                        SbAppendf(sb, "Comms::%s::%s", enumName, enumVals[(int)prot->value[1]]);
+                    }
                 }
                 if(prot->time > 0) {
                     SbAppendf(sb, ", %f", (float)prot->time / 1000000.0f);
@@ -1496,13 +1673,15 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 SbAppendCstr(sb, "\n");
             }
 
-            SbAppendCstr(sb, ");");
+            SbAppendCstr(sb, ");\n");
         }
     }
     SbAppendCstr(sb, "\n");
 
     if(protectionMeasurements.count > 0) {
-        SbAppendCstr(sb, "#define protection_defs \\\n");
+        SbAppendCstr(sb,
+            "#define protection_defs \\\n"
+        );
 
         for(size_t i = 0; i < protectionMeasurements.count; i++) {
             Measurement *meas = protectionMeasurements.items + i;
@@ -1511,6 +1690,8 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 SbAppendCstr(sb, ", \\\n");
             }
         }
+
+        SbAppendCstr(sb, "\n");
     }
 
     err = WriteEntireFile("../Communications/Comms.hpp", sb->items, sb->count);

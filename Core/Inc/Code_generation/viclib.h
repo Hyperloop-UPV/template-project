@@ -4515,7 +4515,7 @@ VLIBPROC int closedir(DIR *dirp)
 file: vl_serialize.c
 date: 14 Dec. 2026
 author: Víctor López Cortés
-version: 1.3.2
+version: 1.3.3
 licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 dependencies: at least vl_build
 */
@@ -5154,8 +5154,9 @@ static bool JSON_ExpectObjectBegin(vl_serialize_context *ctx)
     if(!VL__DeserializeGetRemaining(ctx, &remaining)) return false;
 
     bool found_expected = (remaining.items[0] == '{');
-    ctx->as.deserialize.fatal_error = !found_expected;
-    ctx->as.deserialize.used_buffer_size = ctx->as.deserialize.current_chunk_size - (remaining.count - 1);
+    if(found_expected) {
+        ctx->as.deserialize.used_buffer_size = ctx->as.deserialize.current_chunk_size - (remaining.count - 1);
+    }
     return found_expected;
 }
 
@@ -5213,8 +5214,9 @@ static bool JSON_ExpectArrayBegin(vl_serialize_context *ctx, view name)
     if(!VL__DeserializeGetRemaining(ctx, &remaining)) return false;
 
     bool found_expected = (remaining.items[0] == '[');
-    ctx->as.deserialize.fatal_error = !found_expected;    
-    ctx->as.deserialize.used_buffer_size = ctx->as.deserialize.current_chunk_size - (remaining.count - 1);
+    if(found_expected) {
+        ctx->as.deserialize.used_buffer_size = ctx->as.deserialize.current_chunk_size - (remaining.count - 1);
+    }
     return found_expected;
 }
 
