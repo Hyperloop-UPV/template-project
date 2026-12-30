@@ -1276,15 +1276,18 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     //       when the backend has support for implicitly aligned packets, this will change
     //       there will be no more '_Real' packets since all packets will be implicitly aligned
     //       and not packed with __attribute__((packed))
-    SbAppendCstr(sb, "\n");
-    for(size_t i = 0; i < data->packets.count; i++) {
-        Packet *pack = data->packets.items + i;
+    if(data->packets.count > 0) {
         SbAppendCstr(sb,
-            "  // This is a private struct only used when sending\n"
+            "\n"
+            "  // These are private structs only used when sending...\n"
             "  // The current API expects a this packet to be copied from the non '_real' version\n"
             "  // when sending, but only then since protections use the non '_real' version\n"
             "  // This will be changed when the backend supports implicitly aligned packets\n"
         );
+    }
+
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
         SbAppendf(sb, "  inline static %s _packet_%s_data_real{};\n", MakeAdaCase(pack->name), pack->name);
     }
 
@@ -1389,13 +1392,19 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     /////////////////////////////
 
     // packet copy helper
-    for(size_t i = 0; i < data->packets.count; i++) {
-        Packet *pack = data->packets.items + i;
-        SbAppendf(sb,
-            "  // This copy is needed because:\n"
+    if(data->packets.count > 0) {
+        SbAppendCstr(sb,
+            "  // Helpers to copy, they are needed because:\n"
             "  // The current API expects a this packet to be copied from the non '_real' version\n"
             "  // when sending, but only then since protections use the non '_real' version\n"
             "  // This will be changed when the backend supports implicitly aligned packets\n"
+            "\n"
+        );
+    }
+
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
+        SbAppendf(sb,
             "  static void copy_packet_%s()\n"
             "  {\n",
             pack->name
@@ -1407,7 +1416,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         );
 
         SbAppendCstr(sb,
-            "  }\n"
+            "  }\n\n"
         );
     }
 
@@ -1432,15 +1441,17 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         "    bool ok = true;\n"
     );
 
-    for(size_t i = 0; i < data->packets.count; i++) {
-        Packet *pack = data->packets.items + i;
-
+    if(data->packets.count > 0) {
         SbAppendCstr(sb,
             "    // _packet_..._real is a private struct only used when sending\n"
             "    // The current API expects a this packet to be copied from the non '_real' version\n"
             "    // when sending, but only then since protections use the non '_real' version\n"
             "    // This will be changed when the backend supports implicitly aligned packets\n"
         );
+    }
+
+    for(size_t i = 0; i < data->packets.count; i++) {
+        Packet *pack = data->packets.items + i;
 
         SbAppendf(sb,
             "    ok = ok && packet_%s.init(%u, &_packet_%s_data_real, sizeof(_packet_%s_data_real));\n",
