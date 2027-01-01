@@ -669,6 +669,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 );
                 GenerateProtectionMessage(sb, meas, prot);
                 SbAppendCstr(sb, "\");\n"
+                    "      return;\n"
                     "    }\n"
                 );
             }
