@@ -145,6 +145,114 @@ bool FindPacketMeasurements(Codegen_Data *data, Packet *pack, MeasurementList *r
     return true;
 }
 
+void GenerateProtectionValue(string_builder *sb, Measurement *meas, int protIdx, int valIdx)
+{
+    const char *format;
+    switch(meas->kind) {
+        case MeasurementKind_Bool:
+        case MeasurementKind_Uint8:
+        case MeasurementKind_Uint16:
+        case MeasurementKind_Uint32:
+        case MeasurementKind_Uint64: {
+            format = U64_Fmt;
+        } break;
+
+        case MeasurementKind_Sint8:
+        case MeasurementKind_Sint16:
+        case MeasurementKind_Sint32:
+        case MeasurementKind_Sint64: {
+            format = S64_Fmt;
+        } break;
+
+        case MeasurementKind_Float32: {
+            format = "%f";
+        } break;
+        case MeasurementKind_Float64: {
+            format = "%lf";
+        } break;
+
+        default: format = "";
+    }
+
+    Protection *prot = meas->protections.items + protIdx;
+    if(meas->kind != MeasurementKind_Enum) {
+        SbAppendf(sb, format, prot->value[valIdx]);
+    } else {
+        char **enumVals = meas->enumValues.items;
+        char *enumName = MakeAdaCase(meas->alias);
+        SbAppendf(sb, "Comms::%s::%s", enumName, enumVals[(int)prot->value[valIdx]]);
+    }
+}
+
+void GenerateProtectionMessage(string_builder *sb, Measurement *meas, Protection *prot)
+{
+    const char *format;
+    const char *protMsg;
+    switch(meas->kind) {
+        case MeasurementKind_Enum:
+        case MeasurementKind_Bool:
+        case MeasurementKind_Uint8:
+        case MeasurementKind_Uint16:
+        case MeasurementKind_Uint32:
+        case MeasurementKind_Uint64: {
+            format = U64_Fmt;
+        } break;
+
+        case MeasurementKind_Sint8:
+        case MeasurementKind_Sint16:
+        case MeasurementKind_Sint32:
+        case MeasurementKind_Sint64: {
+            format = S64_Fmt;
+        } break;
+
+        case MeasurementKind_Float32: {
+            format = "%f";
+        } break;
+        case MeasurementKind_Float64: {
+            format = "%lf";
+        } break;
+
+        default: format = "";
+    }
+
+    switch(prot->kind) {
+        case ProtectionKind_Equal: protMsg = "is not equal to"; break;
+        case ProtectionKind_NotEqual: protMsg = "is equal to"; break;
+        case ProtectionKind_Range: protMsg = "out of range"; break;
+        case ProtectionKind_Below: protMsg = "below"; break;
+        case ProtectionKind_Above: protMsg = "above"; break;
+        default: protMsg = "";
+    }
+
+    SbAppendf(sb, "Value %s ", protMsg);
+
+    if(meas->kind != MeasurementKind_Enum) {
+        if(prot->kind == ProtectionKind_Range) {
+            SbAppendCstr(sb, "[");
+            SbAppendf(sb, format, prot->value[0]);
+            SbAppendCstr(sb, ", ");
+            SbAppendf(sb, format, prot->value[1]);
+            SbAppendCstr(sb, "]");
+        } else {
+            SbAppendf(sb, format, prot->value[0]);
+        }
+    } else {
+        char **enumVals = meas->enumValues.items;
+        char *enumName = MakeAdaCase(meas->alias);
+        if(prot->kind == ProtectionKind_Range) {
+            SbAppendCstr(sb, "[");
+            SbAppendf(sb, "Comms::%s::%s", enumName, enumVals[(int)prot->value[0]]);
+            SbAppendCstr(sb, ", ");
+            SbAppendf(sb, "Comms::%s::%s", enumName, enumVals[(int)prot->value[1]]);
+            SbAppendCstr(sb, "]");
+        } else {
+            SbAppendf(sb, "Comms::%s::%s", enumName, enumVals[(int)prot->value[0]]);
+        }
+    }
+
+    SbAppendf(sb, " (measured: %s)", format);
+}
+
 // packMeas is used as a backing temporary buffer
 bool GeneratePacketStructs(Codegen_Data *data, string_builder *sb, PacketList packets, MeasurementList *packMeas, bool packed, const char *suffix)
 {
@@ -334,7 +442,27 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     for(size_t i = 0; i < data->orders.count; i++) {
         Packet *order = data->orders.items + i;
         if(order->variables.count > 0) {
-            SbAppendf(sb, "  inline static %s order_%s_data{};\n", MakeAdaCase(order->name), order->name);
+            SbAppendf(sb,
+                "  inline static %s order_%s_data{};\n",
+                MakeAdaCase(order->name), order->name
+            );
+        }
+    }
+
+    if(data->orders.count > 0) {
+        SbAppendCstr(sb,
+            "  // Internal order data is used to avoid using invalid order measurements\n"
+            "  // Before they have been checked by the callback\n"
+        );
+    }
+
+    for(size_t i = 0; i < data->orders.count; i++) {
+        Packet *order = data->orders.items + i;
+        if(order->variables.count > 0) {
+            SbAppendf(sb,
+                "  inline static %s _order_%s_data_internal{};\n",
+                MakeAdaCase(order->name), order->name
+            );
         }
     }
 
@@ -471,9 +599,94 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         SbAppendf(sb,
             "  static void %s_cb()\n"
             "  {\n"
-            "    %s_flag = true;\n"
+            "    bool ok = true;\n",
+            order->name
+        );
+
+        // does not fail if there are no order measurements
+        if(!FindPacketMeasurements(data, order, &packMeas)) {
+            return false;
+        }
+
+        for(size_t j = 0; j < packMeas.count; j++) {
+            Measurement *meas = packMeas.items + j;
+            for(size_t k = 0; k < meas->protections.count; k++) {
+                Protection *prot = meas->protections.items + k;
+                switch(prot->kind) {
+                    case ProtectionKind_None: break;
+
+                    case ProtectionKind_Equal: {
+                        SbAppendf(sb,
+                            "    ok = ok && _order_%s_data_internal.%s == ",
+                            order->name, meas->alias
+                        );
+                        GenerateProtectionValue(sb, meas, k, 0);
+                    } break;
+
+                    case ProtectionKind_NotEqual: {
+                        SbAppendf(sb,
+                            "    ok = ok && _order_%s_data_internal.%s != ",
+                            order->name, meas->alias
+                        );
+                        GenerateProtectionValue(sb, meas, k, 0);
+                    } break;
+
+                    case ProtectionKind_Range: {
+                        SbAppendf(sb,
+                            "    ok = ok && _order_%s_data_internal.%s >= ",
+                            order->name, meas->alias
+                        );
+                        GenerateProtectionValue(sb, meas, k, 0);
+                        SbAppendf(sb,
+                            " && _order_%s_data_internal.%s <= ",
+                            order->name, meas->alias
+                        );
+                        GenerateProtectionValue(sb, meas, k, 1);
+                    } break;
+
+                    case ProtectionKind_Below: {
+                        SbAppendf(sb,
+                            "    ok = ok && _order_%s_data_internal.%s <= ",
+                            order->name, meas->alias
+                        );
+                        GenerateProtectionValue(sb, meas, k, 0);
+                    } break;
+
+                    case ProtectionKind_Above: {
+                        SbAppendf(sb,
+                            "    ok = ok && _order_%s_data_internal.%s >= ",
+                            order->name, meas->alias
+                        );
+                        GenerateProtectionValue(sb, meas, k, 0);
+                    } break;
+                }
+
+                SbAppendCstr(sb, ";\n");
+                SbAppendf(sb,
+                    "    if (!ok) {\n"
+                    "      %s(\"",
+                    prot->shouldFault ? "FAULT" : "WARNING"
+                );
+                GenerateProtectionMessage(sb, meas, prot);
+                SbAppendCstr(sb, "\");\n"
+                    "    }\n"
+                );
+            }
+        }
+
+        if(order->variables.count > 0) {
+            SbAppendf(sb,
+                "    if (ok) {\n"
+                "      order_%s_data = _order_%s_data_internal;\n"
+                "    }\n",
+                order->name,
+                order->name
+            );
+        }
+
+        SbAppendf(sb,
+            "    %s_flag = ok;\n"
             "  }\n",
-            order->name,
             order->name
         );
     }
@@ -539,7 +752,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         Packet *order = data->orders.items + i;
         if(order->variables.count > 0) {
             SbAppendf(sb,
-                "    ok = ok && order_%s.init(%u, &%s_cb, &order_%s_data, sizeof(order_%s_data));\n",
+                "    ok = ok && order_%s.init(%u, &%s_cb, &_order_%s_data_internal, sizeof(_order_%s_data_internal));\n",
                 order->name,
                 order->id,
                 order->name,
