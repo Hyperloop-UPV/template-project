@@ -74,6 +74,7 @@ typedef struct {
     // hashmap too to keep some relation to measurements instead of using a linear search?
     // probably not needed idk
     StringList variables;
+    char *socket;
 } Packet;
 
 typedef struct {

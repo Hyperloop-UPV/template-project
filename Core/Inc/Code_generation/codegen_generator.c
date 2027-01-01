@@ -572,12 +572,9 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         "  {\n"
     );
 
-    char *datagramsocket = "";
     for(size_t i = 0; i < data->sockets.count; i++) {
         Socket *sock = data->sockets.items + i;
         if(!strcmp(sock->type, "DatagramSocket")) {
-            datagramsocket = sock->name;
-
             SbAppendf(sb,
                 "    %s = new %s(\"%s\", %d, \"%s\", %d);\n",
                 sock->name, sock->type,
@@ -591,6 +588,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             );
         }
     }
+    SbAppendCstr(sb, "\n");
 
     // Scheduler tasks
 
@@ -620,13 +618,15 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             );
 
             int j = 0;
+            char *socket = "";
             for(size_t pIdx = 0; pIdx < data->packets.count; pIdx++) {
                 Packet *pack = data->packets.items + pIdx;
                 if(period_count.items[i][0] == pack->period) {
+                    socket = pack->socket;
                     SbAppendf(sb,
-                        "      case %d: {\n"
-                        "        copy_packet_%s();\n"
-                        "      } break;\n",
+                        "        case %d: {\n"
+                        "          copy_packet_%s();\n"
+                        "        } break;\n",
                         j,
                         pack->name
                     );
@@ -643,8 +643,9 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             SbAppendf(sb,
                 "      %s->send_packet(*rr_packets_%d[rr_packets_%d_idx]);\n"
                 "      rr_packets_%d_idx = (rr_packets_%d_idx + 1) %% %d;\n"
-                "    });\n",
-                datagramsocket, (int)i, (int)i,
+                "    });\n"
+                "\n",
+                socket, (int)i, (int)i,
                 (int)i, (int)i, count
             );
         } else {
@@ -658,17 +659,20 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                         "      // when sending, but only then since protections use the non '_real' version\n"
                         "      // This will be changed when the backend supports implicitly aligned packets\n"
                         "      copy_packet_%s();\n"
-                        "      %s->send_packet(%s);\n"
-                        "    });\n",
+                        "      %s->send_packet(packet_%s);\n"
+                        "    });\n"
+                        "\n",
                         pack->period,
                         pack->name,
-                        datagramsocket, pack->name
+                        pack->socket, pack->name
                     );
                 }
             }
         }
     }
 
+    // remove trailine '\n'
+    sb->count -= 1;
     SbAppendCstr(sb, "  }\n");
 
     SbAppendCstr(sb, "};\n");

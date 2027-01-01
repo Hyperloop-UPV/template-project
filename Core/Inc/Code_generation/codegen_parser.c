@@ -709,6 +709,13 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
                     fprintf(stderr, "[ERROR] Expected numeric value for key \""VIEW_FMT"\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
                     return false;
                 }
+            } else if(ViewEq(attr, VIEW_STATIC("socket"))) {
+                if(!VL_SerializeOpView(ctx, &viewVal)) {
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    return false;
+                }
+
+                pack.socket = Arena_strndup(data->arena, viewVal.items, viewVal.count);
             } else {
                 VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
             }
@@ -720,7 +727,9 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
             fprintf(stderr, "[ERROR] Wrong id for packet %d in file %s, must be in range [0, 8192)\n", idx, file);
             return false;
         }
-        
+
+        pack.period = period * multiplier;
+
         if(kind == 1) {
             if(pack.variables.count == 0) {
                 fprintf(stderr, "[ERROR] Need at least one variable for packet %d in file %s\n", idx, file);
@@ -739,7 +748,7 @@ bool ParsePacketJSON(Codegen_Data *data, vl_serialize_context *ctx, const char *
             fprintf(stderr, "[ERROR] Expected type for packet %d in file %s, must be \"data\" or \"order\"\n", idx, file);
             return false;
         }
-        
+
         VL_ObjectEnd(ctx);
         attr.count = 0;
     }
