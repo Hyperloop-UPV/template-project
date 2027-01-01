@@ -1,4 +1,5 @@
 #include "codegen.h"
+#include <inttypes.h>
 
 // Ada_Case
 char *MakeAdaCase(const char *identifier)
@@ -57,6 +58,65 @@ char *MakeAdaCase(const char *identifier)
     }
 
     result[out] = '\0';
+    return result;
+}
+
+uint64_t GitHashFirst8Bytes(const char *folder)
+{
+    uint64_t result = 0;
+
+    // run git
+    vl_cmd cmd = {0};
+    CmdAppend(&cmd, "git", "-C", folder, "rev-parse", "HEAD");
+
+    // Temp file for stdout (unique enough name)
+    size_t tempMark = VL_TempSave();
+    char *out_path = temp_sprintf(
+        "git_hash_%" PRIx64 ".tmp", (uint64_t)cmd.items
+    );
+
+    /* /dev/null is automatically mapped to NUL on Windows by the lib */
+    bool ok = CmdRun(&cmd, .stdoutPath = out_path, .stderrPath = "/dev/null");
+    CmdFree(cmd);
+    if (!ok) {
+        VL_TempRewind(tempMark);
+        return 0;
+    }
+
+    // Read file
+    vl_fd fd = VL_FopenForRead(out_path);
+    if (fd == VL_INVALID_FD) {
+        VL_DeleteFile(out_path);
+        VL_TempRewind(tempMark);
+        return 0;
+    }
+
+    char buf[64];
+    uint32_t bytesRead = 0;
+    bool readOk = VL_FileRead(fd, buf, sizeof(buf), &bytesRead);
+    VL_FileClose(fd);
+    VL_DeleteFile(out_path);
+    VL_TempRewind(tempMark);
+
+    // 8 first bytes -> need at least 16 bytes
+    if (!readOk || bytesRead < 16) return 0;
+
+    // Parse first 16 hex chars as big endian uint64_t
+    for(int i = 0; i < 16; i++) {
+        char c = buf[i];
+        uint64_t digit;
+        if (c >= '0' && c <= '9') {
+            digit = (uint64_t)(c - '0');
+        } else if (c >= 'a' && c <= 'f') {
+            digit = (uint64_t)(c - 'a' + 10);
+        } else if (c >= 'A' && c <= 'F') {
+            digit = (uint64_t)(c - 'A' + 10);
+        } else {
+            return 0;
+        }
+        result = (result << 4) | digit;
+    }
+
     return result;
 }
 
@@ -185,7 +245,12 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     SbAppendf(sb, "#define BOARD_MAC_ADDRESS \"%s\"\n", data->board_mac);
     SbAppendCstr(sb, "\n");
 
+    // get the hash of the current directory
+    uint64_t hash = GitHashFirst8Bytes(".");
+    SbAppendf(sb, "static constexpr uint64_t ADJ_HASH = 0x%" PRIx64 ";\n", hash);
+
     SbAppendCstr(sb,
+        "\n"
         "struct Comms {\n"
     );
 
@@ -272,11 +337,23 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             SbAppendf(sb, "  inline static %s order_%s_data{};\n", MakeAdaCase(order->name), order->name);
         }
     }
+
+    // ADJ hash recieved values
+    SbAppendCstr(sb,
+        "  inline static uint64_t adj_order_fault_data{};\n"
+        "  inline static uint64_t adj_order_warning_data{};\n"
+        "  inline static bool handled_adj_hash_order{};\n"
+    );
+
     SbAppendCstr(sb, "\n");
     for(size_t i = 0; i < data->orders.count; i++) {
         Packet *order = data->orders.items + i;
         SbAppendf(sb, "  inline static Order order_%s{};\n", order->name);
     }
+
+    // ADJ hash orders
+    SbAppendCstr(sb, "  inline static Order adj_order_fault{};\n");
+    SbAppendCstr(sb, "  inline static Order adj_order_warning{};\n");
 
     // sockets
     SbAppendCstr(sb, "\n");
@@ -400,7 +477,34 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             order->name
         );
     }
-    if(data->orders.count > 0) SbAppendCstr(sb, "\n");
+
+    SbAppendCstr(sb,
+        "\n"
+        "  ///////////////////////////////////////\n"
+        "  static void adj_order_cb(bool should_fault, uint64_t got)\n"
+        "  {\n"
+        "    uint64_t expected = ADJ_HASH;\n"
+        "    handled_adj_hash_order = got == expected;\n"
+        "    if (!handled_adj_hash_order) {\n"
+        "      if (should_fault) {\n"
+        "        FAULT(\"Invalid ADJ hash. Expected '%lx' got '%lx'\", expected, got);\n"
+        "      } else {\n"
+        "        WARNING(\"Invalid ADJ hash. Expected '%lx' got '%lx'\", expected, got);\n"
+        "      }\n"
+        "    }\n"
+        "  }\n"
+        "  static void adj_order_fault_cb()\n"
+        "  {\n"
+        "    adj_order_cb(true, adj_order_fault_data);\n"
+        "  }\n"
+        "  static void adj_order_warning_cb()\n"
+        "  {\n"
+        "    adj_order_cb(false, adj_order_warning_data);\n"
+        "  }\n"
+        "  ///////////////////////////////////////\n"
+    );
+
+    SbAppendCstr(sb, "\n");
 
     SbAppendCstr(sb,
         "  static bool init(void)\n"
@@ -450,6 +554,12 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             );
         }
     }
+
+    // ADJ hash orders (id 2 for fault, id 3 for warning)
+    SbAppendCstr(sb,
+        "    ok = ok && adj_order_fault.init(2, &adj_order_fault_cb, &adj_order_fault_data, sizeof(adj_order_fault_data));\n"
+        "    ok = ok && adj_order_warning.init(3, &adj_order_warning_cb, &adj_order_warning_data, sizeof(adj_order_warning_data));\n"
+    );
 
     SbAppendCstr(sb,
         "    return ok;\n"
@@ -594,7 +704,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 Protection *prot = meas->protections.items + protIdx;
 
                 SbAppendf(sb, "  Protections::Rules::%s", ProtectionKindToString(prot->kind));
-                if(prot->shouldFault) {
+                if(!prot->shouldFault) {
                     SbAppendCstr(sb, "_warning");
                 }
 

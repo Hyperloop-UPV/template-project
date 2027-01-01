@@ -100,7 +100,11 @@ endif()
 add_custom_command(
   OUTPUT ${CODEGEN_EXE}
   COMMAND gcc ${CODEGEN_SRC} -o ${CODEGEN_EXE} -Wall -Wextra -Werror
-  DEPENDS ${CODEGEN_SRC}
+  DEPENDS
+    ${CODEGEN_SRC}
+    ${CODEGEN_DIR}/codegen_parser.c
+    ${CODEGEN_DIR}/codegen_generator.c
+    ${CODEGEN_DIR}/codegen.h
   COMMENT "Compiling codegen.c"
 )
 
