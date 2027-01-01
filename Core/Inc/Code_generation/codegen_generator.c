@@ -403,7 +403,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
     for(size_t i = 0; i < period_count.count; i++) {
         if((period_count.items[i][0] > 0) && (period_count.items[i][1] > 1)) {
             did_anything = true;
-            SbAppendf(sb, "  inline static rr_packets_%d_idx = 0;\n", (int)i);
+            SbAppendf(sb, "  inline static uint16_t rr_packets_%d_idx = 0;\n", (int)i);
         }
     }
     if(did_anything) {
