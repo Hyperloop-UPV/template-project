@@ -624,6 +624,7 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
                     fprintf(stderr, "[ERROR] Invalid protection kind in protection %d of measurement with id %d in file %s. Expected Equals or NotEquals for enums\n",
                         (int)pIdx, meas.id, file
                     );
+                    return false;
                 }
             }
         }
