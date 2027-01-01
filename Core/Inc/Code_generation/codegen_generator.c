@@ -646,7 +646,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
                     case ProtectionKind_Below: {
                         SbAppendf(sb,
-                            "    ok = ok && _order_%s_data_internal.%s <= ",
+                            "    ok = ok && _order_%s_data_internal.%s >= ",
                             order->name, meas->alias
                         );
                         GenerateProtectionValue(sb, meas, k, 0);
@@ -654,7 +654,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
 
                     case ProtectionKind_Above: {
                         SbAppendf(sb,
-                            "    ok = ok && _order_%s_data_internal.%s >= ",
+                            "    ok = ok && _order_%s_data_internal.%s <= ",
                             order->name, meas->alias
                         );
                         GenerateProtectionValue(sb, meas, k, 0);
@@ -668,9 +668,11 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                     prot->shouldFault ? "FAULT" : "WARNING"
                 );
                 GenerateProtectionMessage(sb, meas, prot);
-                SbAppendCstr(sb, "\");\n"
+
+                SbAppendf(sb, "\", _order_%s_data_internal.%s);\n"
                     "      return;\n"
-                    "    }\n"
+                    "    }\n",
+                    order->name, meas->alias
                 );
             }
         }
