@@ -548,9 +548,10 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
             );
         } else {
             SbAppendf(sb,
-                "    ok = ok && order_%s.init(%u);\n",
+                "    ok = ok && order_%s.init(%u, &%s_cb);\n",
                 order->name,
-                order->id
+                order->id,
+                order->name
             );
         }
     }
