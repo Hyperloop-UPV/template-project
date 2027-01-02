@@ -78,6 +78,7 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
     view viewVal;
     int64_t intVal;
 
+    bool foundVersion = false;
     while(VL_AttributeNameView(&ctx, &attr)) {
         if(ViewEq(attr, VIEW_STATIC("ports"))) {
             VL_ObjectBegin(&ctx);
@@ -294,11 +295,31 @@ bool ParseGeneralInfoJSON(Codegen_Data *data, char *file, string_builder *sb)
                 attr.count = 0;
             }
             VL_ObjectEnd(&ctx);
+        } else if(ViewEq(attr, VIEW_STATIC("version"))) {
+            if(!VL_SerializeOpView(&ctx, &viewVal)) {
+                fprintf(stderr, "[ERROR] Expected a string for 'version' attribute in general_info.json\n");
+                return false;
+            }
+
+            if(!ViewEq(viewVal, VIEW_STATIC("3"))) {
+                fprintf(stderr,
+                    "[ERROR] Code generation is made for adj version 3, using version '" VIEW_FMT "'\n",
+                    VIEW_ARG(viewVal)
+                );
+                return false;
+            }
+
+            foundVersion = true;
         } else {
             VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
         }
 
         attr.count = 0;
+    }
+
+    if(!foundVersion) {
+        fprintf(stderr, "[ERROR] Did not find 'version' attribute in general_info.json\n");
+        return false;
     }
 
     sb->count = 0;
