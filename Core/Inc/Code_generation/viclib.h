@@ -6061,7 +6061,7 @@ VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file,
     pushsize_opt.Alignment = 1;
     *result = (char*)ArenaPushSize_Opt(pushsize_opt);
 
-    ssize_t bytesRead = read(fd, result, stat.st_size);
+    ssize_t bytesRead = read(fd, *result, stat.st_size);
     if(bytesRead != stat.st_size) {
         close(fd);
         mem_zero(arena->base + arenaMark, arena->used - arenaMark);
@@ -6075,7 +6075,7 @@ VLIBPROC vl_platform_error ReadEntireFile(memory_arena *arena, const char *file,
 
 VLIBPROC vl_platform_error WriteEntireFile(const char *file, const void *data, size_t size)
 {
-    int fd = open(file, O_CREAT | O_WRONLY | O_TRUNC);
+    int fd = open(file, O_CREAT | O_WRONLY | O_TRUNC, 0644);
     if(fd == -1) {
         if(errno == EACCES || errno == EPERM) return VL_ERROR_FILE_ACCESS_DENIED;
         if(errno == ENOMEM) return VL_ERROR_NO_MEM;
