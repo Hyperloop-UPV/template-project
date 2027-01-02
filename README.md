@@ -1,33 +1,24 @@
 # Template Project
 
-HyperloopUPV STM32 firmware template based on CMake + VSCode, using `deps/ST-LIB`.
-
-## Quickstart
-
-```sh
-./hyper init
-./hyper doctor
-./hyper build main --preset simulator
-./hyper stlib build --preset simulator --run-tests
-```
+HyperloopUPV STM32 firmware template based on CMake + VSCode / VSCodium, using `deps/ST-LIB`.
 
 ## Hyper CLI
 
-The repo includes a local helper CLI at `./hyper` for the common hardware flow:
+This repo assumes you have an external tool also developed by HyperloopUPV, [the hyper cli](https://github.com/Hyperloop-UPV/Hyper-fw-cli), used for the common hardware flow:
 
 ```sh
-./hyper examples list
-./hyper build adc --test 1
-./hyper run adc --test 1 --uart
-./hyper uart
-./hyper doctor
+hyper examples list
+hyper build adc --test 1
+hyper run adc --test 1 --uart
+hyper uart
+hyper doctor
 ```
 
-It wraps the existing repo scripts instead of replacing them, and also exposes a small ST-LIB namespace:
+It wraps the existing repo scripts and replaces some of them, and also exposes a small ST-LIB namespace:
 
 ```sh
-./hyper stlib build --preset simulator --run-tests
-./hyper stlib sim-tests
+hyper stlib-build --preset simulator --run-tests
+hyper stlib-sim-tests
 ```
 
 Useful defaults can be pinned with environment variables:
@@ -52,13 +43,13 @@ To connect through UART (`./hyper uart`), it's recommended to install `tio` with
 
 ## Main Working Modes
 
-- `simulator`: fast local development and tests.
+- `simulator`: fast local development and tests. (this isn't [hermes](https://github.com/Hyperloop-UPV/hermes))
 - `nucleo-*` / `board-*`: hardware builds.
 
 ```sh
-./hyper build main --preset simulator
-./hyper build main --preset nucleo-debug
-./hyper build main --preset board-debug
+hyper build --preset simulator
+hyper build --preset nucleo-debug
+hyper build --preset board-debug
 ```
 
 ## VSCode Debug
@@ -75,12 +66,14 @@ Detailed guide:
 
 ## `BOARD_NAME` (code generation)
 
-Packet code generation uses `BOARD_NAME` (a key from JSON_ADE).
+Packet code generation uses `BOARD_NAME` (a key from ADJ / JSON_ADE).
 
 Example:
 
 ```sh
-./hyper build main --preset board-debug --board-name TEST
+hyper build --preset board-debug --board-name TEST
 ```
 
-Generated packet headers such as `Core/Inc/Communications/Packets/DataPackets.hpp` and `Core/Inc/Communications/Packets/OrderPackets.hpp` are build outputs derived from the active `JSON_ADE` schema. They are intentionally gitignored and should not be edited or committed.
+Generated communications headers such as `Core/Inc/Communications/Comms.hpp` and `Core/Inc/Communications/Comms.cpp` are build outputs derived from the active `ADJ` / `JSON_ADE` schema. They are intentionally gitignored and should not be edited or committed.
+
+Code generation for these are in `Core/Inc/Code_generation/` and are `codegen_parser.c` which parses the adj, `codegen_generator.c` which generates code from the structs gathered in parsing, `codegen_main.c` which contains the main function and a couple helpers, `codegen.h` which contains common structs to store data for code generation and `viclib.h`, a library developed by [Víctor López Cortés](https://github.com/victor-Lopez25) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0).
