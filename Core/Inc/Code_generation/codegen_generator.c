@@ -267,7 +267,7 @@ bool GeneratePacketStructs(Codegen_Data *data, string_builder *sb, PacketList pa
             //       (when parsing)
             SbAppendf(sb,
                 "  struct %s%s%s {\n",
-                packed ? "__attribute__((packed))" : "",
+                packed ? "__attribute__((packed)) " : "",
                 MakeAdaCase(pack->name),
                 suffix
             );
@@ -551,7 +551,7 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
                 }
             }
 
-            SbAppendCstr(sb, "};\n");
+            SbAppendCstr(sb, "  };\n");
         }
     }
 
