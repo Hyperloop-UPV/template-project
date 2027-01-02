@@ -590,6 +590,18 @@ bool ParseMeasurementJSON(Codegen_Data *data, vl_serialize_context *ctx, const c
                 if(!ParseProtectionsForMeasurement(&meas, ctx, idx, file)) {
                     return false;
                 }
+            } else if(ViewEq(attr, VIEW_STATIC("podUnits"))) {
+                if(!VL_SerializeOpView(ctx, &viewVal)) {
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    return false;
+                }
+                // just ignore
+            } else if(ViewEq(attr, VIEW_STATIC("displayUnits"))) {
+                if(!VL_SerializeOpView(ctx, &viewVal)) {
+                    fprintf(stderr, "[ERROR] Expected string value for key \"" VIEW_FMT "\" in elem %d of array in file %s\n", VIEW_ARG(attr), idx, file);
+                    return false;
+                }
+                // just ignore
             } else {
                 VL_Log(VL_INFO, "Ignored unknown attribute " VIEW_FMT, VIEW_ARG(attr));
             }
