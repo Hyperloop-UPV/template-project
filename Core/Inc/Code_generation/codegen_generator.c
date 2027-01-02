@@ -345,6 +345,9 @@ bool GenerateCode(Codegen_Data *data, string_builder *sb)
         "    before using <udp_socket>->send_packet(...)\n"
         "    this is temporary and will be changed when\n"
         "    the backend supports implicitly aligned packets.\n"
+        " 4. If you want to wait until the adj hash check is done\n"
+        "    wait until `handled_adj_hash_order` is true\n"
+        "    after calling `start` function).\n"
         "*/\n"
         "\n"
     );
