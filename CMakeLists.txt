@@ -5,7 +5,7 @@ include(CTest)
 enable_testing()
 
 set(EXECUTABLE ${PROJECT_NAME}.elf)
-set(BOARD_NAME "TEST" CACHE STRING "Board key from Core/Inc/Code_generation/JSON_ADE/boards.json")
+set(BOARD_NAME "TEST" CACHE STRING "Board key from ADJ boards.json")
 if(BOARD_NAME STREQUAL "")
   message(FATAL_ERROR "BOARD_NAME cannot be empty")
 endif()
@@ -14,8 +14,6 @@ set(LD_SCRIPT_INPUT ${STLIB_DIR}/LinkerScript.ld)
 set(LD_SCRIPT ${CMAKE_BINARY_DIR}/LinkerScript.ld)
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
-
-set(GENERATOR_SCRIPT "${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation/Generator.py")
 
 if(CMAKE_HOST_WIN32)
   set(VENV_PYTHON ${CMAKE_SOURCE_DIR}/virtual/Scripts/python)
@@ -70,34 +68,60 @@ message(STATUS "Template project: BOARD_NAME           = ${BOARD_NAME}")
 add_subdirectory(${STLIB_DIR})
 message(STATUS "Using ST-LIB target: ${STLIB_LIBRARY}")
 
+# adj codegen
+set(CODEGEN_DIR ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation)
+set(CODEGEN_SRC ${CODEGEN_DIR}/codegen_main.c)
+
+# Locate JSON folder: JSON_ADE or ADJ. Fail only if neither exists.
+if(IS_DIRECTORY "${CODEGEN_DIR}/ADJ")
+  set(CODEGEN_JSON_DIR "${CODEGEN_DIR}/ADJ")
+  set(CODEGEN_JSON_FOLDER "ADJ")
+elseif(IS_DIRECTORY "${CODEGEN_DIR}/JSON_ADE")
+  set(CODEGEN_JSON_DIR "${CODEGEN_DIR}/JSON_ADE")
+  set(CODEGEN_JSON_FOLDER "JSON_ADE")
+else()
+  message(FATAL_ERROR
+    "Neither JSON_ADE nor ADJ folder found in ${CODEGEN_DIR}. "
+    "One of them must exist.")
+endif()
+message(STATUS "Template project: Using adj folder: ${CODEGEN_JSON_FOLDER}")
+
 file(GLOB_RECURSE GENERATOR_JSONS
   CONFIGURE_DEPENDS
-  ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation/JSON_ADE/*.json
+  "${CODEGEN_JSON_DIR}/*.json"
 )
 
-set(GENERATED_DATA_PACKETS ${CMAKE_SOURCE_DIR}/Core/Inc/Communications/Packets/DataPackets.hpp)
-set(GENERATED_ORDER_PACKETS ${CMAKE_SOURCE_DIR}/Core/Inc/Communications/Packets/OrderPackets.hpp)
+if(CMAKE_HOST_WIN32)
+  set(CODEGEN_EXE ${CMAKE_BINARY_DIR}/codegen.exe)
+else()
+  set(CODEGEN_EXE ${CMAKE_BINARY_DIR}/codegen)
+endif()
+
+add_custom_command(
+  OUTPUT ${CODEGEN_EXE}
+  COMMAND gcc ${CODEGEN_SRC} -o ${CODEGEN_EXE} -Wall -Wextra -Werror
+  DEPENDS
+    ${CODEGEN_SRC}
+    ${CODEGEN_DIR}/codegen_parser.c
+    ${CODEGEN_DIR}/codegen_generator.c
+    ${CODEGEN_DIR}/codegen.h
+  COMMENT "Compiling codegen.c"
+)
+
+add_custom_target(build_codegen DEPENDS ${CODEGEN_EXE})
+
+set(GENERATED_COMMS ${CMAKE_SOURCE_DIR}/Core/Inc/Communications/Comms.hpp)
 add_custom_command(
   OUTPUT
-  ${GENERATED_DATA_PACKETS}
+  ${GENERATED_COMMS}
   ${GENERATED_ORDER_PACKETS}
-  COMMAND ${PYTHON_FOR_TOOLS} ${GENERATOR_SCRIPT} ${BOARD_NAME}
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  DEPENDS
-  ${GENERATOR_SCRIPT}
-  ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation/Packet_generation/Packet_generation.py
-  ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation/Packet_generation/Packet_descriptions.py
-  ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation/Packet_generation/DataTemplate.hpp
-  ${CMAKE_SOURCE_DIR}/Core/Inc/Code_generation/Packet_generation/OrderTemplate.hpp
-  ${GENERATOR_JSONS}
-  COMMENT "Generating packets for ${BOARD_NAME}"
+  COMMAND ${CODEGEN_EXE} ${BOARD_NAME}
+  WORKING_DIRECTORY ${CODEGEN_DIR}
+  DEPENDS ${CODEGEN_EXE} ${GENERATOR_JSONS}
+  COMMENT "Generating communications code for ${BOARD_NAME}"
 )
 
-add_custom_target(run_generator
-  DEPENDS
-  ${GENERATED_DATA_PACKETS}
-  ${GENERATED_ORDER_PACKETS}
-)
+add_custom_target(run_generator DEPENDS ${GENERATED_COMMS})
 
 file(GLOB_RECURSE METADATA_SOURCES
   CONFIGURE_DEPENDS
@@ -133,6 +157,12 @@ if(CMAKE_CROSSCOMPILING)
   file(GLOB_RECURSE SOURCE_CPP CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Core/*.cpp)
   file(GLOB_RECURSE SOURCE_H CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Core/*.h)
   file(GLOB_RECURSE SOURCE_HPP CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Core/*.hpp)
+
+  # code generation is not to be compiled for board
+  list(FILTER SOURCE_C   EXCLUDE REGEX "/Code_generation/")
+  list(FILTER SOURCE_CPP EXCLUDE REGEX "/Code_generation/")
+  list(FILTER SOURCE_H   EXCLUDE REGEX "/Code_generation/")
+  list(FILTER SOURCE_HPP EXCLUDE REGEX "/Code_generation/")
 
   if(NOT BUILD_EXAMPLES)
     file(GLOB_RECURSE EXAMPLE_CPP CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Core/Src/Examples/*.cpp)

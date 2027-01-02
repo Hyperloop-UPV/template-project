@@ -49,6 +49,7 @@ jobs:
       - name: Init submodules
         run: |
           git config --global --add safe.directory '*'
+          git submodule update --init -- Core/Inc/Code_generation/ADJ
           git submodule update --init --depth 1
           ./deps/ST-LIB/tools/init-submodules.sh
         shell: bash
